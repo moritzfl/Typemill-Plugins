@@ -1,8 +1,11 @@
 {
     "name": "typemill-plugins/tests",
     "description": "PHPUnit tests for Typemill plugins. Runs locally without a Typemill checkout via StorageWrapper stubs.",
+    "license": "GPL-2.0-only",
     "require-dev": {
-        "phpunit/phpunit": "^11"
+        "ext-zip": "*",
+        "phpunit/phpunit": "^11",
+        "symfony/yaml": "^7.4"
     },
     "config": {
         "optimize-autoloader": true,
