@@ -1,6 +1,6 @@
-FROM php:8.3-apache
+FROM php:8.5-apache-trixie@sha256:256c25149bca6639f538ece3c5dda90684409227dec546b87ca174950569b8f1
 
-ARG TYPEMILL_VERSION=v2.25.0
+ARG TYPEMILL_VERSION=v2.28.3
 
 # Install OS dependencies required (libzip-dev enables ZipArchive for exports and folder ZIP downloads)
 RUN apt-get update && apt-get upgrade -y && \
@@ -25,10 +25,6 @@ RUN [ -f system/typemill/author/js/vue.js ] \
 # Install server dependencies (like Composer)
 RUN chmod +x /var/www/html/docker-utils/install-composer && \
     /var/www/html/docker-utils/install-composer && \
-    # Upstream pins config.platform to 8.1, but current dependencies
-    # (gregwar/captcha dev-master) require ^8.2. Pin to the real PHP version
-    # so the resolver picks packages that actually run here.
-    php composer.phar config platform.php 8.3.0 && \
     ./composer.phar update && \
     chmod +x /var/www/html/docker-utils/init-server
 
@@ -41,6 +37,12 @@ RUN mkdir -p /var/www/html/content.default/ && \
     cp -R /var/www/html/media/* /var/www/html/media.default/ && \
     mkdir -p /var/www/html/settings.default/ && \
     cp -R /var/www/html/settings/* /var/www/html/settings.default/
+
+# Match the starter homepage to the image bundled by Typemill.
+RUN if [ ! -f media.default/live/publisher.png ] && \
+       [ -f media.default/live/chatgpt-typemill-dummy-wide.webp ]; then \
+        sed -i 's|media/live/publisher\.png|media/live/chatgpt-typemill-dummy-wide.webp|' content.default/index.yaml; \
+    fi
 
 VOLUME /var/www/html/settings
 VOLUME /var/www/html/media

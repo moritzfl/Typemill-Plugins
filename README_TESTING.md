@@ -158,7 +158,7 @@ so local changes are reflected immediately without rebuilding.
 
 ## Typemill Version
 
-The Compose file pins a specific Typemill release tag (`v2.25.0` at the time of writing).
+The Compose file pins a specific Typemill release tag.
 To test against a different version, update the `TYPEMILL_VERSION` build argument in
 `docker-compose.typemill.yml`:
 
@@ -166,7 +166,7 @@ To test against a different version, update the `TYPEMILL_VERSION` build argumen
 build:
   context: ./docker/typemill
   args:
-    TYPEMILL_VERSION: v2.25.0
+    TYPEMILL_VERSION: v2.28.3
 ```
 
 After changing the tag, rebuild with `--build` to pick it up.
