@@ -1,0 +1,89 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    "docker:pinDigests"
+  ],
+  "ignorePresets": [":ignoreModulesAndTests"],
+  "automerge": false,
+  "lockFileMaintenance": {
+    "enabled": true
+  },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
+        "docker/typemill/Dockerfile",
+        "docker-compose.typemill.yml"
+      ],
+      "matchStrings": [
+        "(?:^|\\r?\\n)[ \\t]*(?:ARG TYPEMILL_VERSION=|TYPEMILL_VERSION:[ \\t]+|# Local Dockerfile mirrors upstream Typemill )(?<currentValue>v\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?)"
+      ],
+      "depNameTemplate": "typemill/typemill",
+      "packageNameTemplate": "https://github.com/typemill/typemill.git",
+      "datasourceTemplate": "git-tags",
+      "versioningTemplate": "semver"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["scripts/run-browser-tests-in-docker.sh"],
+      "matchStrings": [
+        "(?:^|\\r?\\n)[ \\t]*NODE_VERSION=(?<currentValue>\\d+\\.x)"
+      ],
+      "depNameTemplate": "node",
+      "datasourceTemplate": "node-version"
+    }
+  ],
+  "packageRules": [
+    {
+      "matchDepNames": ["typemill/typemill"],
+      "prBodyNotes": [
+        "Rebuild with `docker compose -f docker-compose.typemill.yml build --pull`, then run `npm run test:setup`, `npm run test:api`, and `npm run test:browser`."
+      ]
+    },
+    {
+      "matchManagers": ["dockerfile"],
+      "matchPackageNames": ["php"],
+      "matchUpdateTypes": ["major", "minor"],
+      "enabled": true,
+      "dependencyDashboardApproval": true,
+      "prBodyNotes": [
+        "Check that upstream Typemill supports the new PHP release line, then run the Docker test suites."
+      ]
+    },
+    {
+      "matchManagers": ["composer"],
+      "matchPackageNames": ["phpunit/phpunit"],
+      "allowedVersions": "<12",
+      "description": "Keep local tests compatible with PHP 8.2 and the Docker PHPUnit 11 runner."
+    },
+    {
+      "matchManagers": ["composer"],
+      "matchPackageNames": ["symfony/yaml"],
+      "allowedVersions": "<8",
+      "description": "Symfony YAML 7.4 supports PHP 8.2, the minimum for local tests."
+    },
+    {
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["@tailwindcss/cli", "tailwindcss"],
+      "groupName": "Tailwind CSS",
+      "prBodyNotes": [
+        "Run `npm ci && npm run build:rueckenwind` and include the regenerated theme CSS."
+      ]
+    },
+    {
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["esbuild", "shiki"],
+      "prBodyNotes": [
+        "Run `npm ci --prefix plugins/syntax && npm run build:syntax` and include the regenerated Syntax bundle."
+      ]
+    },
+    {
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["mergely"],
+      "prBodyNotes": [
+        "Run `npm ci && npm run update:mergely` and include the refreshed Mergely asset."
+      ]
+    }
+  ]
+}

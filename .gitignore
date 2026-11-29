@@ -4,6 +4,7 @@
 !README.md
 !package.json
 !package-lock.json
+!renovate.json
 !docker-compose.typemill.yml
 !docker/
 !docker/**
