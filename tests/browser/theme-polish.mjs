@@ -52,8 +52,12 @@ async function main() {
         const page = await browser.newPage()
         page.on('pageerror', error => errors.push(error.message))
         for (const theme of themes) {
-            const yaml = original.toString().replace(/^theme:.*$/m, `theme: ${theme}`)
-                .replace(/^title:.*$/m, `title: ${brand}`).replace(/^logo:.*$/m, 'logo: ""')
+            let yaml = original.toString()
+            for (const [key, value] of Object.entries({ theme, title: brand, logo: '' })) {
+                const pattern = new RegExp(`^${key}:.*$`, 'm')
+                const line = `${key}: ${JSON.stringify(value)}`
+                yaml = pattern.test(yaml) ? yaml.replace(pattern, line) : `${line}\n${yaml}`
+            }
             write(settings, yaml)
             clear()
             for (const width of [320, 390, 834, 1440]) {

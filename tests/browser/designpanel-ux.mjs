@@ -2,13 +2,14 @@
 import puppeteer from 'puppeteer'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, rmSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 
 const root = process.env.TM_ROOT || '/var/www/html'
 const base = process.env.TM_BASE_URL || 'http://127.0.0.1'
 const settingsFile = join(root, 'settings/settings.yaml')
 const fixture = join(root, 'content/98-designpanel-ux-fixture')
+const cyanineDir = join(root, 'themes/cyanine')
 const shots = process.env.DESIGN_SHOTS
 const yaml = value => execFileSync('php', ['-r', `require '${root}/system/vendor/autoload.php'; echo Symfony\\Component\\Yaml\\Yaml::dump(json_decode(stream_get_contents(STDIN),true), 10, 4);`], { input: JSON.stringify(value) })
 const parse = bytes => JSON.parse(execFileSync('php', ['-r', `require '${root}/system/vendor/autoload.php'; echo json_encode(Symfony\\Component\\Yaml\\Yaml::parse(stream_get_contents(STDIN)));`], { input: bytes }))
@@ -20,6 +21,7 @@ const settings = parse(original)
 assert(!['md', 'yaml', 'txt'].some(ext => existsSync(fixture + '.' + ext)), 'Fixture already exists')
 const errors = []
 let browser
+let copiedCyanine = false
 async function input(page, selector, value) {
     await page.$eval(selector, (node, value) => {
         node.value = value
@@ -260,6 +262,11 @@ try {
     await screenshot(page, 'designer-german')
 
     // Unsupported themes provide recovery links, not an empty workspace.
+    // The checkout's themes bind mount can hide the stock Cyanine theme.
+    if (!existsSync(cyanineDir)) {
+        copiedCyanine = true
+        cpSync(join(root, 'themes.default/cyanine'), cyanineDir, { recursive: true })
+    }
     settings.theme = 'cyanine'
     writeFileSync(settingsFile, yaml(settings)); clear()
     await page.reload({ waitUntil: 'networkidle2' })
@@ -272,6 +279,7 @@ try {
     if (browser) await browser.close()
     writeFileSync(settingsFile, original)
     writeFileSync(userFile, originalUser)
+    if (copiedCyanine) rmSync(cyanineDir, { recursive: true, force: true })
     for (const ext of ['md', 'yaml', 'txt']) rmSync(fixture + '.' + ext, { force: true })
     clear()
 }

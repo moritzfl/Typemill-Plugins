@@ -29,12 +29,12 @@ const SETTINGS_FILE = join(TM_ROOT, 'settings', 'settings.yaml')
 const NAV_CACHE = join(TM_ROOT, 'data', 'navigation')
 const CONTENT_DIR = join(TM_ROOT, 'content')
 
-// A folder of posts that carry no picture at all.
+// Atelier needs at least two illustrated posts to exercise pagination.
+const BLOG_DIR = '97-blog-homepage-posts'
+const CUSTOM_BLOG_FOLDER = process.env.TM_BLOG_FOLDER
+const BLOG_FOLDER = CUSTOM_BLOG_FOLDER || '/blog-homepage-posts'
 const TEXT_ONLY_DIR = '97-text-only-posts'
 const TEXT_ONLY_URL = '/text-only-posts'
-
-// A folder that already holds several posts, so one post per page really pages.
-const BLOG_FOLDER = process.env.TM_BLOG_FOLDER || '/news'
 
 const THEMES = ['atelier', 'court', 'legible', 'lucid', 'medium', 'prism']
 
@@ -92,22 +92,18 @@ function configure(theme, pageSize, folder = BLOG_FOLDER) {
     clearNavigationCache()
 }
 
-function writeTextOnlyFolder() {
-    const folder = join(CONTENT_DIR, TEXT_ONLY_DIR)
-    mkdirSync(folder, { recursive: true })
-    writeFileSync(join(folder, 'index.md'), '# Text only\n\nPosts without a single picture.\n')
-    writeFileSync(join(folder, 'index.yaml'), "meta:\n    title: 'Text only'\n    contains: posts\n")
+function writePostsFolder(dir, title, image) {
+    const folder = join(CONTENT_DIR, dir)
+    mkdirSync(folder)
+    writeFileSync(join(folder, 'index.md'), `# ${title}\n\nA folder of test posts.\n`)
+    writeFileSync(join(folder, 'index.yaml'), `meta:\n    title: '${title}'\n    contains: posts\n`)
 
+    const imageMeta = image ? `    heroimage: ${image}\n` : ''
     for (const [i, name] of ['20240101-first', '20240102-second'].entries()) {
-        writeFileSync(join(folder, `${name}.md`), `# Post ${i + 1}\n\nText only, no picture.\n`)
-        writeFileSync(join(folder, `${name}.yaml`), `meta:\n    title: 'Post ${i + 1}'\n`)
+        writeFileSync(join(folder, `${name}.md`), `# Post ${i + 1}\n\nArticle ${i + 1}.\n`)
+        writeFileSync(join(folder, `${name}.yaml`), `meta:\n    title: 'Post ${i + 1}'\n${imageMeta}`)
     }
 
-    clearNavigationCache()
-}
-
-function removeTextOnlyFolder() {
-    rmSync(join(CONTENT_DIR, TEXT_ONLY_DIR), { recursive: true, force: true })
     clearNavigationCache()
 }
 
@@ -176,8 +172,9 @@ async function assertBlogHomepage(page, theme) {
     const second = await fetchStatus(page, pager.resolved)
     assert(second === 200, `${theme}: ${pager.resolved} answered with HTTP ${second}`)
 
-    const postsOnPageTwo = await page.evaluate(() =>
-        document.querySelectorAll('main a[href*="/news/"]:not([href*="/p/"])').length
+    const postsOnPageTwo = await page.evaluate((folder) =>
+        document.querySelectorAll(`main a[href*="${folder}/"]:not([href*="/p/"])`).length,
+        BLOG_FOLDER
     )
     assert(postsOnPageTwo > 0, `${theme}: page two rendered no posts from the blog folder`)
 
@@ -228,6 +225,10 @@ async function main() {
     }
 
     const originalSettings = readFileSync(SETTINGS_FILE, 'utf8')
+    const fixtureDirs = CUSTOM_BLOG_FOLDER ? [TEXT_ONLY_DIR] : [BLOG_DIR, TEXT_ONLY_DIR]
+    for (const dir of fixtureDirs) {
+        assert(!existsSync(join(CONTENT_DIR, dir)), `Blog fixture already exists: ${dir}`)
+    }
 
     const launchOptions = {
         headless: true,
@@ -241,6 +242,9 @@ async function main() {
 
     try {
         const page = await browser.newPage()
+        if (!CUSTOM_BLOG_FOLDER) {
+            writePostsFolder(BLOG_DIR, 'Blog homepage posts', 'themes/atelier/atelier.png')
+        }
 
         for (const theme of THEMES) {
             const href = await assertBlogHomepage(page, theme)
@@ -252,13 +256,15 @@ async function main() {
         }
         console.log('ok: blog homepage (a folder that does not exist, all themes)')
 
-        writeTextOnlyFolder()
+        writePostsFolder(TEXT_ONLY_DIR, 'Text only')
         await assertTextOnlyJournal(page)
         console.log('ok: blog homepage (atelier, a journal of text-only posts)')
     } finally {
         await browser.close()
         writeFileSync(SETTINGS_FILE, originalSettings)
-        removeTextOnlyFolder()
+        for (const dir of fixtureDirs) {
+            rmSync(join(CONTENT_DIR, dir), { recursive: true, force: true })
+        }
         clearNavigationCache()
     }
 }

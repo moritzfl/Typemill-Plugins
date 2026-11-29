@@ -245,13 +245,10 @@ function collectText() {
 
         const key = node.tagName + '|' + text.slice(0, 24) + '|' + Math.round(rect.top)
         if (seen.has(key)) continue
-        seen.add(key)
 
         const size = parseFloat(style.fontSize)
         const weight = parseInt(style.fontWeight, 10) || 400
         const large = size >= 24 || (size >= 18.66 && weight >= 700)
-
-        node.setAttribute('data-contrast-probe', String(index))
 
         const painted = parse(style.color)
 
@@ -260,9 +257,6 @@ function collectText() {
         // in a second pass that clears the ink but keeps the panel painted.
         const own = parse(style.backgroundColor)
         const paintsOwnBackground = own[3] > 0.05 || style.backgroundImage !== 'none'
-        if (paintsOwnBackground) {
-            node.setAttribute('data-contrast-panel', '')
-        }
 
         // A rounded panel's bounding box includes its corners, and the corners
         // are the page behind it. Sampling those answers "light text on white"
@@ -272,12 +266,21 @@ function collectText() {
             parseFloat(style.borderTopLeftRadius) || 0,
             parseFloat(style.borderBottomRightRadius) || 0
         )
-        const inset = paintsOwnBackground ? Math.min(Math.ceil(radius) + 2, 24) : 0
-        const sample = {
-            x: Math.max(0, rect.x + inset),
-            y: Math.max(0, rect.y + inset),
-            width: Math.max(1, Math.min(rect.width - inset * 2, window.innerWidth - Math.max(0, rect.x + inset))),
-            height: Math.max(1, Math.min(rect.height - inset * 2, window.innerHeight - Math.max(0, rect.y + inset))),
+        const inset = paintsOwnBackground
+            ? Math.min(Math.ceil(radius) + 2, 24, (rect.width - 1) / 2, (rect.height - 1) / 2)
+            : 0
+        const x = Math.max(0, rect.left + inset)
+        const y = Math.max(0, rect.top + inset)
+        const width = Math.min(window.innerWidth, rect.right - inset) - x
+        const height = Math.min(window.innerHeight, rect.bottom - inset) - y
+        // The panel's edge can be visible while its inset sample is entirely
+        // off screen. Canvas returns transparent black outside the screenshot.
+        if (width <= 0 || height <= 0) continue
+
+        seen.add(key)
+        node.setAttribute('data-contrast-probe', String(index))
+        if (paintsOwnBackground) {
+            node.setAttribute('data-contrast-panel', '')
         }
 
         results.push({
@@ -290,12 +293,7 @@ function collectText() {
             // whether the fade comes from opacity or from the colour's alpha.
             opacity: (parseFloat(style.opacity) || 1) * painted[3],
             large,
-            rect: paintsOwnBackground ? sample : {
-                x: Math.max(0, rect.x),
-                y: Math.max(0, rect.y),
-                width: Math.min(rect.width, window.innerWidth - Math.max(0, rect.x)),
-                height: Math.min(rect.height, window.innerHeight - Math.max(0, rect.y)),
-            },
+            rect: { x, y, width, height },
         })
     }
 
