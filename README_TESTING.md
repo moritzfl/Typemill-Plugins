@@ -47,12 +47,13 @@ under `sys_get_temp_dir()` and clean up after themselves.
 
 ### API Integration Tests (run from the host)
 
-Tests for HTTP endpoints — access control, response shapes, auth flow.
+Tests for HTTP endpoints — access control, response shapes, auth flow. Use Node.js 22.12+
+on a supported LTS release.
 
 **One-time setup** (starts Docker, provisions Typemill, writes `.env.test`):
 
 ```bash
-npm install
+npm ci
 npm run test:setup
 ```
 
