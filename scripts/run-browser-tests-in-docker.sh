@@ -13,12 +13,16 @@ docker compose -f "$COMPOSE_FILE" exec -T typemill sh -ec '
         apt-get install -y -qq chromium >/dev/null
     fi
 
-    if ! command -v node >/dev/null 2>&1; then
+    NODE_VERSION=26.x
+    if ! node --version 2>/dev/null | grep -q "^v${NODE_VERSION%.x}\."; then
         apt-get update -qq
         apt-get install -y -qq ca-certificates curl gnupg >/dev/null
-        curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
+        curl -fsSL "https://deb.nodesource.com/setup_${NODE_VERSION}" | bash -
         apt-get install -y -qq nodejs >/dev/null
     fi
+
+    cd /var/www/tests/browser
+    PUPPETEER_SKIP_DOWNLOAD=true npm ci --no-audit --no-fund
 
     # Verify the distro chromium actually runs: Debian bug #1141488 makes
     # chromium 150.0.7871.46 SIGTRAP on startup. Fall back to the Playwright
@@ -27,20 +31,15 @@ docker compose -f "$COMPOSE_FILE" exec -T typemill sh -ec '
     BROWSER="$(command -v chromium || command -v chromium-browser || true)"
     if [ -z "$BROWSER" ] || ! "$BROWSER" --headless --no-sandbox --disable-gpu --dump-dom about:blank >/dev/null 2>&1; then
         echo "Distro chromium unusable, installing Playwright chromium..."
-        npx -y playwright install chromium --no-shell >/dev/null
-        BROWSER="$(find /root/.cache/ms-playwright -type f -name chrome -path "*chrome-linux*" | head -1)"
+        ./node_modules/.bin/playwright install chromium --no-shell >/dev/null
+        BROWSER="$(node --input-type=module -e "import { chromium } from \"playwright\"; console.log(chromium.executablePath());")"
     fi
     export PUPPETEER_EXECUTABLE_PATH="$BROWSER"
-    export PUPPETEER_SKIP_DOWNLOAD=true
     export TM_BASE_URL="${TM_BASE_URL:-http://127.0.0.1}"
 
-    cd /var/www/tests/browser
     if [ ! -x "$PUPPETEER_EXECUTABLE_PATH" ]; then
         echo "Chromium executable not found" >&2
         exit 1
-    fi
-    if [ ! -d node_modules/puppeteer ]; then
-        npm install --no-audit --no-fund
     fi
 
     node admin-pages.mjs
