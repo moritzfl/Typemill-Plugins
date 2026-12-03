@@ -24,7 +24,7 @@ class ReadmeRenderer
      */
     private const FORBIDDEN_ELEMENTS = [
         'script', 'style', 'iframe', 'object', 'embed', 'applet',
-        'form', 'input', 'button', 'select', 'textarea', 'meta', 'link', 'base',
+        'form', 'button', 'select', 'textarea', 'meta', 'link', 'base',
         // Inline SVG is kept - readmes draw badges with it - but this is the one
         // element inside it that can carry a document of its own.
         'foreignObject',
@@ -119,6 +119,8 @@ class ReadmeRenderer
             $this->unwrapRawHtml($document);
         }
 
+        $this->linkHeadingsAndImages($document);
+
         $inner = '';
         foreach ($root->childNodes as $child) {
             $inner .= $document->saveHTML($child);
@@ -127,10 +129,58 @@ class ReadmeRenderer
         return trim($inner);
     }
 
+    private function linkHeadingsAndImages(DOMDocument $document): void
+    {
+        $xpath = new DOMXPath($document);
+        $used = [];
+        $previousIds = [];
+        foreach ($xpath->query('//h1|//h2|//h3|//h4|//h5|//h6') as $heading) {
+            $text = trim($heading->textContent);
+            $base = preg_replace('/[^\p{L}\p{M}\p{N}_ -]/u', '', mb_strtolower($text));
+            $base = str_replace(' ', '-', $base);
+            $id = $base;
+            for ($n = 1; isset($used[$id]); $n++) {
+                $id = $base . '-' . $n;
+            }
+            if ($id === '') {
+                continue;
+            }
+            $used[$id] = true;
+            $previous = $heading->getAttribute('id');
+            $heading->setAttribute('id', $id);
+            $link = $document->createElement('a', '#');
+            $link->setAttribute('class', 'readme-permalink');
+            $link->setAttribute('aria-label', 'Permalink: ' . $text);
+            $link->setAttribute('href', '#' . $id);
+            $heading->appendChild($link);
+            if ($previous !== '' && $previous !== $id) {
+                $previousIds[$previous] = $link;
+            }
+        }
+        // Keep existing Typemill and author-supplied fragment links working.
+        foreach ($previousIds as $previous => $link) {
+            if ($document->getElementById((string) $previous) === null) {
+                $link->setAttribute('id', (string) $previous);
+            }
+        }
+
+        foreach ($xpath->query('//img[@src and not(ancestor::a)]') as $image) {
+            $target = $xpath->query('ancestor::picture[1]', $image)->item(0) ?? $image;
+            $link = $document->createElement('a');
+            $link->setAttribute('href', $image->getAttribute('src'));
+            if (trim($image->getAttribute('alt')) === '') {
+                $link->setAttribute('aria-label', 'View image');
+            }
+            $link->setAttribute('rel', 'noopener noreferrer nofollow');
+            $target->parentNode->replaceChild($link, $target);
+            $link->appendChild($target);
+        }
+    }
+
     private function removeForbidden(DOMDocument $document): void
     {
         $xpath = new DOMXPath($document);
-        $query = implode(' | ', array_map(static fn (string $tag): string => '//' . $tag, self::FORBIDDEN_ELEMENTS));
+        $query = implode(' | ', array_map(static fn (string $tag): string => '//' . strtolower($tag), self::FORBIDDEN_ELEMENTS));
 
         // Collected first: removing while iterating a live node list skips nodes.
         $doomed = [];
@@ -141,6 +191,24 @@ class ReadmeRenderer
         foreach ($doomed as $node) {
             if ($node->parentNode !== null) {
                 $node->parentNode->removeChild($node);
+            }
+        }
+
+        // A task marker is the only form control an article needs. Rebuild it
+        // from its checked state; never carry form attributes across.
+        foreach (iterator_to_array($xpath->query('//input')) as $input) {
+            if ($input->getAttribute('type') === 'checkbox' && $input->hasAttribute('disabled')) {
+                $checkbox = $document->createElement('input');
+                $checkbox->setAttribute('type', 'checkbox');
+                $checkbox->setAttribute('disabled', '');
+                $checked = $input->hasAttribute('checked');
+                $checkbox->setAttribute('aria-label', $checked ? 'Completed task' : 'Incomplete task');
+                if ($checked) {
+                    $checkbox->setAttribute('checked', '');
+                }
+                $input->parentNode->replaceChild($checkbox, $input);
+            } else {
+                $input->parentNode->removeChild($input);
             }
         }
     }
@@ -183,7 +251,7 @@ class ReadmeRenderer
                 }
 
                 if (in_array($lower, self::URL_ATTRIBUTES, true)) {
-                    $resolved = $this->resolveUrl($value, $element, $reference);
+                    $resolved = $this->resolveUrl($value, $element, $reference, $lower);
 
                     if ($resolved === null) {
                         $element->removeAttribute($name);
@@ -266,7 +334,7 @@ class ReadmeRenderer
      *
      * Returns null for a URL that should not survive at all.
      */
-    private function resolveUrl(string $value, DOMElement $element, RepositoryReference $reference): ?string
+    private function resolveUrl(string $value, DOMElement $element, RepositoryReference $reference, string $attribute): ?string
     {
         $url = trim($value);
 
@@ -275,7 +343,7 @@ class ReadmeRenderer
         }
 
         // srcset is a list; each candidate is resolved on its own.
-        if (strtolower($element->tagName) === 'img' && $element->hasAttribute('srcset') && $url === $element->getAttribute('srcset')) {
+        if ($attribute === 'srcset') {
             $candidates = [];
             foreach (explode(',', $url) as $candidate) {
                 $parts = preg_split('/\s+/', trim($candidate)) ?: [];
@@ -379,7 +447,7 @@ class ReadmeRenderer
         $allowed = [
             'p', 'a', 'em', 'strong', 'code', 'pre', 'blockquote', 'ul', 'ol', 'li',
             'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'br', 'img', 'del', 's',
-            'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'div', 'span',
+            'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'div', 'span', 'input', 'sup',
         ];
 
         $xpath = new DOMXPath($document);

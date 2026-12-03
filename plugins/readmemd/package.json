@@ -1,0 +1,11 @@
+{
+  "name": "typemill-readmemd",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "devDependencies": {
+    "gemoji": "8.1.0"
+  }
+}

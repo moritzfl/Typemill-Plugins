@@ -111,6 +111,11 @@ setting, so it is only as protected as that file.
 
 ## What is done to the readme
 
+The plugin caches **raw Markdown** and renders it locally with Parsedown. Task lists, the five
+`[!NOTE]`-style alerts, Unicode emoji aliases, strikethrough, bare `www` links, heading permalinks,
+and Markdown inside collapsible sections work without a forge-specific rendering service. Linked
+images keep their destination; standalone screenshots link to the full-size image.
+
 A readme is written to be read on github.com and is somebody else's HTML, so two things happen on the
 way in:
 

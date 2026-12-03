@@ -79,6 +79,11 @@ class readmemd extends Plugin
 .readme-md th[align="right"],.readme-md td[align="right"]{text-align:right}
 .readme-md p[align="center"],.readme-md div[align="center"]{text-align:center}
 .readme-md p[align="right"],.readme-md div[align="right"]{text-align:right}
+.readme-md .readme-permalink{margin-inline-start:.35em;opacity:0}
+.readme-md :hover>.readme-permalink,.readme-md .readme-permalink:focus{opacity:1}
+.readme-md .readme-alert{border-inline-start:.25em solid var(--alert-color,#3984cc);padding:.5em 1em;margin-block:1em}
+.readme-md .readme-alert-tip{--alert-color:#368650}.readme-md .readme-alert-warning{--alert-color:#ac7918}
+.readme-md .readme-alert-important{--alert-color:#8e5bb8}.readme-md .readme-alert-caution{--alert-color:#ba4949}
 ';
 
     /** The meta tab this plugin adds, and the fields on it. */

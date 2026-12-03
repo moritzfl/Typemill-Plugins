@@ -433,6 +433,30 @@ function setLanguage(language) {
     clearNavigationCache()
 }
 
+async function assertPortableMarkdown(page) {
+    configure({ api_base: UNREACHABLE_API, fresh_minutes: 60, allow_html: true })
+    seedStoredCopy([
+        '## C++ & café!', '## C++ & café!', '- [x] Done\n- [ ] Todo',
+        '> [!WARNING]\n> **Be careful.**', ':rocket: www.example.com ~old~',
+        '`[x] :rocket: ~old~ www.example.com`',
+        '<picture><source srcset="a.png 1x, b.png 2x"><img src="c.png" alt="Example"></picture>',
+    ].join('\n\n'))
+    await read(page)
+    const root = await page.$('.readme-md')
+    assert((await root.$$('input:disabled:checked')).length === 1, 'checked task missing')
+    assert(await root.$('input:disabled:not(:checked)'), 'unchecked task missing')
+    assert(await root.$('.readme-alert-warning p strong'), 'alert body lost Markdown')
+    assert(await root.$('a[href="http://www.example.com"]'), 'bare www URL not linked')
+    assert(await root.$eval('del', node => node.textContent === 'old'), 'single tilde did not strike')
+    assert(await root.evaluate(node => node.textContent.includes('🚀')), 'emoji alias not rendered')
+    assert(await root.$eval('p code', node => node.textContent === '[x] :rocket: ~old~ www.example.com'), 'code changed')
+    assert(await root.$eval('h2[id="c--café-1"] a', node =>
+        decodeURIComponent(node.hash) === '#c--café-1'), 'duplicate Unicode heading permalink broken')
+    assert(await root.$eval('a > picture source', node => node.srcset ===
+        'https://raw.githubusercontent.com/typemill/typemill/HEAD/a.png 1x, https://raw.githubusercontent.com/typemill/typemill/HEAD/b.png 2x'),
+        'responsive image candidate still points to this site')
+}
+
 async function readLink(page) {
     await page.goto(`${BASE_URL}${PAGE_URL}`, { waitUntil: 'domcontentloaded' })
 
@@ -833,6 +857,9 @@ async function main() {
 
         await assertReadmeKeepsItsShape(page)
         console.log('ok: readme md (centred tables, badges in a row, aligned columns)')
+
+        await assertPortableMarkdown(page)
+        console.log('ok: readme md (portable Markdown)')
 
         await assertRepositoryLink(page)
         console.log('ok: readme md (the link back to the repository)')
