@@ -3,10 +3,12 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "node ./scripts/build.mjs"
+    "build": "node ./scripts/build.mjs",
+    "update:grammars": "node ./scripts/update-grammars.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.28.2",
-    "shiki": "^4.6.0"
+    "shiki": "^4.6.0",
+    "yaml": "^2.9.1"
   }
 }
