@@ -1,6 +1,6 @@
 FROM php:8.5-apache-trixie@sha256:256c25149bca6639f538ece3c5dda90684409227dec546b87ca174950569b8f1
 
-ARG TYPEMILL_VERSION=v2.28.3
+ARG TYPEMILL_VERSION=v2.29.0
 
 # Install OS dependencies required (libzip-dev enables ZipArchive for exports and folder ZIP downloads)
 RUN apt-get update && apt-get upgrade -y && \
