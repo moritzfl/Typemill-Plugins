@@ -15,6 +15,7 @@
  */
 import { createHighlighterCore } from 'shiki/core'
 import { createJavaScriptRegexEngine } from 'shiki/engine/javascript'
+import { linguistLanguages } from './linguist.js'
 
 import githubLightHc from '@shikijs/themes/github-light-high-contrast'
 import githubDarkHc from '@shikijs/themes/github-dark-high-contrast'
@@ -40,6 +41,7 @@ import langHtml from '@shikijs/langs/html'
 import langJava from '@shikijs/langs/java'
 import langJs from '@shikijs/langs/javascript'
 import langJson from '@shikijs/langs/json'
+import langJsonc from '@shikijs/langs/jsonc'
 import langKotlin from '@shikijs/langs/kotlin'
 import langMd from '@shikijs/langs/markdown'
 import langPhp from '@shikijs/langs/php'
@@ -50,7 +52,7 @@ import langXml from '@shikijs/langs/xml'
 import langYaml from '@shikijs/langs/yaml'
 
 const LANGS = [
-    langBash, langCss, langDiff, langHtml, langJava, langJs, langJson,
+    langBash, langCss, langDiff, langHtml, langJava, langJs, langJson, langJsonc,
     langKotlin, langMd, langPhp, langPython, langShell, langTs, langXml, langYaml,
 ]
 
@@ -104,10 +106,10 @@ function config() {
 
 function languageOf(block) {
     const classes = block.className || ''
-    const match = classes.match(/(?:language|lang)-([a-z0-9_+#-]+)/i)
+    const match = classes.match(/(?:^|\s)(?:language|lang)-([^\s]+)/i)
     if (!match) return null
     const raw = match[1].toLowerCase()
-    return ALIASES[raw] || raw
+    return Object.hasOwn(ALIASES, raw) ? ALIASES[raw] : raw
 }
 
 function plainTextOf(pre) {
@@ -186,12 +188,10 @@ function decorate(pre, options) {
     shell.insertBefore(button, shell.firstChild)
 }
 
-function highlightBlock(highlighter, pre, code, options, pair) {
-    const lang = languageOf(code)
+function highlightBlock(highlighter, lang, pre, code, options, pair) {
     const source = code.textContent || ''
-    const loaded = lang && highlighter.getLoadedLanguages().includes(lang)
     const html = highlighter.codeToHtml(source, {
-        lang: loaded ? lang : 'text',
+        lang,
         themes: {
             light: pair.light.name,
             dark: pair.dark.name,
@@ -226,18 +226,24 @@ async function run() {
         engine: createJavaScriptRegexEngine(),
     })
 
-    for (const code of blocks) {
+    const linguist = linguistLanguages([pair.light, pair.dark])
+    await Promise.all(blocks.map(async code => {
         const pre = code.parentElement
-        if (!pre || pre.tagName !== 'PRE') continue
-        if (pre.classList.contains('shiki')) continue
+        if (!pre || pre.tagName !== 'PRE' || pre.classList.contains('shiki')) return
+        const lang = languageOf(code)
         try {
-            highlightBlock(highlighter, pre, code, options, pair)
+            let selected = { highlighter, lang: lang || 'text' }
+            if (lang && lang !== 'txt' && !highlighter.getLoadedLanguages().includes(lang)) {
+                selected = await linguist.resolve(lang) || { highlighter, lang: 'text' }
+            }
+            highlightBlock(selected.highlighter, selected.lang, pre, code, options, pair)
         } catch {
             // Leave the plain block alone if a grammar misbehaves; still decorate.
             decorate(pre, options)
         }
-    }
+    }))
 
+    await linguist.dispose()
     highlighter.dispose()
 }
 

@@ -444,6 +444,10 @@ async function assertPortableMarkdown(page) {
         '> [!WARNING]\n> **Be careful.**', ':rocket: www.example.com ~old~',
         '`[x] :rocket: ~old~ www.example.com`', 'Inline $x^2$.',
         '```math\nx^3\n```', '$$x^4$$', '```mermaid\ngraph TD; A-->B;\n```',
+        '```jsonc\n{\n  // Enable the plugin\n  "enabled": true,\n}\n```',
+        '```asn.1\nExample ::= INTEGER (0..100)\n```',
+        '```cpp\nint main() { return 42; }\n```',
+        '```html+ruby\n<p><%= "embedded ruby" %></p>\n```',
         '<picture><source srcset="a.png 1x, b.png 2x"><img src="c.png" alt="Example"></picture>',
     ].join('\n\n'))
     await read(page)
@@ -465,6 +469,23 @@ async function assertPortableMarkdown(page) {
     const frame = await (await root.$('iframe')).contentFrame()
     assert(await frame.$('main svg'), 'Mermaid diagram not rendered')
     assert(await root.$eval('pre.readme-mermaid', node => node.hidden), 'diagram source still shown beside diagram')
+    await page.waitForSelector('.readme-md pre.shiki .line span')
+    const jsoncHighlighted = await root.$eval('pre.shiki', pre => {
+        const tokens = [...pre.querySelectorAll('.line span')]
+        const color = text => {
+            const token = tokens.find(node => node.textContent.includes(text))
+            return token && getComputedStyle(token).color
+        }
+        const comment = color('// Enable the plugin')
+        const value = color('true')
+        return comment && value && comment !== value
+    })
+    assert(jsoncHighlighted, 'JSONC comment and boolean should have distinct token colors')
+    for (const snippet of ['Example ::= INTEGER', 'int main()', 'embedded ruby']) {
+        await page.waitForFunction(text => [...document.querySelectorAll('.readme-md pre.shiki')].some(pre =>
+            pre.textContent.includes(text) && new Set([...pre.querySelectorAll('.line span')]
+                .map(token => getComputedStyle(token).color)).size > 1), {}, snippet)
+    }
 }
 
 async function readLink(page) {

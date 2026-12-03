@@ -73,17 +73,24 @@ or the same attribute on `<body>`. Class-based dark mode is also recognised
 
 ## Languages
 
-A curated set is bundled (no extra network fetch, no WASM): bash, css, diff,
-html, java, javascript, json, kotlin, markdown, php, python, shell, typescript,
-xml, yaml. Unknown fences fall back to plain text. Common aliases (`js`, `ts`,
-`yml`, `sh`, …) are mapped automatically.
+GitHub Linguist supplies the fence names, aliases and TextMate grammars, including
+embedded languages. Common languages such as JavaScript and JSONC are highlighted
+directly by the main bundle. Other fences load their grammar packs from the
+installed plugin; no CDN, GitHub request or token is needed. Unknown fences and
+languages for which Linguist specifies no grammar stay plain.
+
+The shipped catalog is generated from [Linguist v9.8.1](https://github.com/github-linguist/linguist/releases/tag/v9.8.1).
+To update it, change the release and checksums in `scripts/update-grammars.mjs`,
+then run `npm run update:grammars` and `npm run build`. Generation fails if a
+language declares a grammar missing from the release archive.
 
 ## Why Shiki
 
 - Dual themes are a first-class feature, not a CSS override fight.
 - TextMate grammars (same family as VS Code) — more accurate than highlight.js
   for most languages.
-- JavaScript regex engine — no `onig.wasm`, works under strict CSP.
+- Common grammars use JavaScript regexes. Linguist grammars use a local Oniguruma
+  WASM engine; when CSP blocks WASM, the JavaScript engine skips unsupported regex rules.
 - Clear split: plugin owns tokens, theme owns the panel.
 
 ## License
