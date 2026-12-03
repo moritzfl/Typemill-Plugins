@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "puppeteer": "^25.19.0"
+    "puppeteer": "^26.0.0"
   },
   "devDependencies": {
     "playwright": "^1.65.1"
