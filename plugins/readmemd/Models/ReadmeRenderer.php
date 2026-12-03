@@ -448,6 +448,7 @@ class ReadmeRenderer
             'p', 'a', 'em', 'strong', 'code', 'pre', 'blockquote', 'ul', 'ol', 'li',
             'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'br', 'img', 'del', 's',
             'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'div', 'span', 'input', 'sup',
+            'details', 'summary',
         ];
 
         $xpath = new DOMXPath($document);

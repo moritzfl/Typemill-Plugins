@@ -415,8 +415,12 @@ async function assertReadmeKeepsItsShape(page) {
 
     configure({ api_base: UNREACHABLE_API, allow_html: false })
     await read(page)
-    assert(!(await page.$('.readme-md details')), 'disclosure: raw HTML setting was ignored')
-    assert(await page.$('.readme-md img[alt="Completed task"]'), 'disclosure: stripping HTML lost the screenshot')
+    const summary = await page.waitForSelector('.readme-md details:not([open]) > summary')
+    await summary.focus()
+    await page.keyboard.press('Enter')
+    await page.waitForSelector(screenshot, { visible: true })
+    await page.keyboard.press('Enter')
+    await page.waitForSelector('.readme-md details:not([open]) > summary')
 
     await page.setViewport({ width: 1280, height: 900 })
 }

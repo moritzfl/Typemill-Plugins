@@ -131,7 +131,7 @@ way in:
 - **The markup is walked and limited.** Scripts, styles, frames, objects, forms, event handlers,
   inline `style` attributes and `javascript:`/`data:` addresses are removed. The badges, centred logos
   and `<details>` blocks that readmes are full of are kept, because that is what a readme looks like.
-  Switching **Raw HTML** off additionally drops everything Markdown did not produce itself.
+  Switching **Raw HTML** off restricts markup to basic formatting and native collapsible sections.
 
 Markup that cannot be parsed is not rendered at all.
 

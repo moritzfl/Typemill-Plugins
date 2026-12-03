@@ -194,11 +194,10 @@ class ReadmeMdRendererTest extends TestCase
         $this->assertStringContainsString('<table>', $html);
     }
 
-    /** With raw HTML switched off, only what Markdown itself produces is kept. */
-    public function testRawHtmlCanBeStrippedEntirely(): void
+    public function testRestrictedHtmlKeepsDisclosuresButUnwrapsOtherMarkup(): void
     {
         $html = $this->render(
-            '<p>Kept</p><details><summary>Gone</summary><p>Inner</p></details><p>Also kept</p>',
+            '<p>Kept</p><details open ontoggle="alert(1)"><summary>More</summary><aside>Inner</aside></details><p>Also kept</p>',
             null,
             false
         );
@@ -206,8 +205,10 @@ class ReadmeMdRendererTest extends TestCase
         $this->assertStringContainsString('Kept', $html);
         $this->assertStringContainsString('Inner', $html, 'The text inside must survive its wrapper');
         $this->assertStringContainsString('Also kept', $html);
-        $this->assertStringNotContainsString('<details>', $html);
-        $this->assertStringNotContainsString('<summary>', $html);
+        $this->assertStringContainsString('<details open', $html);
+        $this->assertStringContainsString('<summary>More</summary>Inner</details>', $html);
+        $this->assertStringNotContainsString('ontoggle', $html);
+        $this->assertStringNotContainsString('<aside', $html);
     }
 
     /**
