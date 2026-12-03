@@ -67,6 +67,15 @@ ${STORED_TEXT}
 | Provider | Quota | Proxy |
 |---|:-:|--:|
 | OpenAI | yes | yes |
+
+<details>
+<summary>More screenshots</summary>
+
+![Completed task](docs/completed.png)
+
+[Release notes](CHANGELOG.md)
+
+</details>
 `
 
 function assert(condition, message) {
@@ -335,13 +344,19 @@ async function assertNothingStored(page) {
  * markdown's own |:-:| — and all of that has to survive being put on the page.
  */
 async function assertReadmeKeepsItsShape(page) {
-    configure({ api_base: UNREACHABLE_API, fresh_minutes: 60, timeout_seconds: 2 })
+    configure({ api_base: UNREACHABLE_API, fresh_minutes: 60, timeout_seconds: 2, allow_html: true })
     writePage({ repository: REPOSITORY, position: 'replace', droptitle: 'true' })
     seedStoredCopy(README_WITH_TABLES, { checkedSecondsAgo: 0 })
 
     await page.setViewport({ width: 1280, height: 900 })
     const result = await read(page)
     assert(result.status === 200, `shape: the page answered with HTTP ${result.status}`)
+
+    await page.click('.readme-md details > summary')
+    const screenshot = `.readme-md details[open] img[src="https://raw.githubusercontent.com/${REPOSITORY}/HEAD/docs/completed.png"]`
+    assert(await page.$(screenshot), 'disclosure: opening the summary did not reveal the repository image')
+    assert(await page.$(`.readme-md details[open] a[href="https://github.com/${REPOSITORY}/blob/HEAD/CHANGELOG.md"]`),
+        'disclosure: the Markdown link was not rendered inside the details')
 
     const shape = await page.evaluate(() => {
         const readme = document.querySelector('.readme-md')
@@ -397,6 +412,11 @@ async function assertReadmeKeepsItsShape(page) {
         Math.round(document.documentElement.scrollWidth - document.documentElement.clientWidth)
     )
     assert(narrow <= 1, `shape: on a narrow screen the readme pushes the page sideways by ${narrow}px`)
+
+    configure({ api_base: UNREACHABLE_API, allow_html: false })
+    await read(page)
+    assert(!(await page.$('.readme-md details')), 'disclosure: raw HTML setting was ignored')
+    assert(await page.$('.readme-md img[alt="Completed task"]'), 'disclosure: stripping HTML lost the screenshot')
 
     await page.setViewport({ width: 1280, height: 900 })
 }

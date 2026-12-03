@@ -4,6 +4,7 @@ namespace Plugins\readmemd;
 
 use Plugins\readmemd\Models\GitHubClient;
 use Plugins\readmemd\Models\ReadmeCache;
+use Plugins\readmemd\Models\ReadmeMarkdown;
 use Plugins\readmemd\Models\ReadmeRenderer;
 use Plugins\readmemd\Models\ReadmeSource;
 use Plugins\readmemd\Models\RepositoryLink;
@@ -191,7 +192,8 @@ class readmemd extends Plugin
         $html = '';
 
         if ($result['markdown'] !== null && $result['markdown'] !== '') {
-            $renderer = new ReadmeRenderer(fn (string $markdown): string => $this->markdownToHtml($markdown));
+            $parser = new ReadmeMarkdown();
+            $renderer = new ReadmeRenderer(fn (string $markdown): string => $parser->markup($parser->text($markdown)));
 
             $html = $renderer->toHtml(
                 $result['markdown'],
