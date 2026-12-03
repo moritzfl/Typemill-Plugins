@@ -438,7 +438,8 @@ async function assertPortableMarkdown(page) {
     seedStoredCopy([
         '## C++ & café!', '## C++ & café!', '- [x] Done\n- [ ] Todo',
         '> [!WARNING]\n> **Be careful.**', ':rocket: www.example.com ~old~',
-        '`[x] :rocket: ~old~ www.example.com`',
+        '`[x] :rocket: ~old~ www.example.com`', 'Inline $x^2$.',
+        '```math\nx^3\n```', '$$x^4$$', '```mermaid\ngraph TD; A-->B;\n```',
         '<picture><source srcset="a.png 1x, b.png 2x"><img src="c.png" alt="Example"></picture>',
     ].join('\n\n'))
     await read(page)
@@ -455,6 +456,11 @@ async function assertPortableMarkdown(page) {
     assert(await root.$eval('a > picture source', node => node.srcset ===
         'https://raw.githubusercontent.com/typemill/typemill/HEAD/a.png 1x, https://raw.githubusercontent.com/typemill/typemill/HEAD/b.png 2x'),
         'responsive image candidate still points to this site')
+    await page.waitForFunction(() => document.querySelectorAll('.readme-md math').length === 3)
+    await page.waitForFunction(() => document.querySelector('.readme-md iframe')?.getBoundingClientRect().height > 10)
+    const frame = await (await root.$('iframe')).contentFrame()
+    assert(await frame.$('main svg'), 'Mermaid diagram not rendered')
+    assert(await root.$eval('pre.readme-mermaid', node => node.hidden), 'diagram source still shown beside diagram')
 }
 
 async function readLink(page) {
@@ -859,7 +865,7 @@ async function main() {
         console.log('ok: readme md (centred tables, badges in a row, aligned columns)')
 
         await assertPortableMarkdown(page)
-        console.log('ok: readme md (portable Markdown)')
+        console.log('ok: readme md (portable Markdown, math and diagrams)')
 
         await assertRepositoryLink(page)
         console.log('ok: readme md (the link back to the repository)')

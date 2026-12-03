@@ -116,6 +116,12 @@ The plugin caches **raw Markdown** and renders it locally with Parsedown. Task l
 and Markdown inside collapsible sections work without a forge-specific rendering service. Linked
 images keep their destination; standalone screenshots link to the full-size image.
 
+Equations use bundled KaTeX (native MathML); Mermaid fences use bundled Mermaid in a sandboxed
+frame. These assets load only on pages that use them. Without JavaScript, or if rendering fails,
+the source remains readable. External screenshots and badges still require their image hosts to
+be allowed by the site's content security policy. To rebuild the bundled assets, run `npm ci`
+and `npm run build` in `plugins/readmemd/`.
+
 A readme is written to be read on github.com and is somebody else's HTML, so two things happen on the
 way in:
 

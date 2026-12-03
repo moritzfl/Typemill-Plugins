@@ -88,6 +88,42 @@ class ReadmeMarkdown extends ParsedownExtension
         return $block;
     }
 
+    protected function inlineMath($excerpt)
+    {
+        if (str_starts_with($excerpt['text'], '$$')) {
+            if (preg_match('/^\$\$(.+?)\$\$/', $excerpt['text'], $match)) {
+                return ['extent' => strlen($match[0]), 'element' => [
+                    'name' => 'span', 'attributes' => ['class' => 'readme-math readme-math-display'], 'text' => $match[1],
+                ]];
+            }
+            return ['extent' => 2, 'element' => ['text' => '$$']];
+        }
+        if (preg_match('/^\$(?![\s$])(.+?)(?<![\s\\\\])\$(?![\d$])/u', $excerpt['text'], $match)
+            || preg_match('/^\\\\\((.+?)\\\\\)/', $excerpt['text'], $match)) {
+            $tex = $match[1];
+            if (strlen($tex) > 1 && $tex[0] === '`' && str_ends_with($tex, '`')) {
+                $tex = substr($tex, 1, -1);
+            }
+            return ['extent' => strlen($match[0]), 'element' => [
+                'name' => 'span', 'attributes' => ['class' => 'readme-math'], 'text' => $tex,
+            ]];
+        }
+    }
+
+    protected function blockFencedCodeComplete($block)
+    {
+        $block = parent::blockFencedCodeComplete($block);
+        $code = $block['element']['element'];
+        $language = $code['attributes']['class'] ?? '';
+        if (in_array($language, ['language-math', 'language-mermaid'], true)) {
+            // These have their own renderer. An ordinary pre > code would be
+            // replaced asynchronously by Syntax while that renderer is loading.
+            $block['element'] = ['name' => 'pre', 'text' => $code['text'],
+                'attributes' => ['class' => $language === 'language-math' ? 'readme-math' : 'readme-mermaid']];
+        }
+        return $block;
+    }
+
     protected function blockMarkup($Line)
     {
         if (preg_match('~^</?(?:details|summary|div|section|article|aside)(?=[\s>])~i', $Line['text'])) {

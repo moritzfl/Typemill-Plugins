@@ -84,6 +84,8 @@ class readmemd extends Plugin
 .readme-md .readme-alert{border-inline-start:.25em solid var(--alert-color,#3984cc);padding:.5em 1em;margin-block:1em}
 .readme-md .readme-alert-tip{--alert-color:#368650}.readme-md .readme-alert-warning{--alert-color:#ac7918}
 .readme-md .readme-alert-important{--alert-color:#8e5bb8}.readme-md .readme-alert-caution{--alert-color:#ba4949}
+.readme-md .readme-diagram{display:block;width:100%;border:0}
+.readme-md math[display="block"]{overflow-x:auto}
 ';
 
     /** The meta tab this plugin adds, and the fields on it. */
@@ -221,6 +223,10 @@ class readmemd extends Plugin
         }
 
         $this->addInlineCSS(self::CSS);
+        if (str_contains($html, 'readme-math') || str_contains($html, 'class="math"')
+            || str_contains($html, 'readme-mermaid')) {
+            $this->addJS('/readmemd/js/enrich.js', 'defer');
+        }
 
         // A readme seldom links to its own repository, so the way back is added
         // here - at the top by default, where a reader looks for it.
