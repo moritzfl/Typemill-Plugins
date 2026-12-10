@@ -10,15 +10,17 @@
  * for: the API address is pointed at a host that cannot be reached, which is what
  * every one of those situations looks like from inside the site.
  *
- * The live fetch is checked too, but tolerantly. It depends on GitHub answering
- * this machine right now, and a rate-limited run is not a broken plugin.
+ * Successful fetches use a local GitHub API fixture, so the assertions do not
+ * depend on an external repository or its rate limit.
  *
  * Run inside the Typemill Docker container:
  *   npm run test:browser
  */
 import puppeteer from 'puppeteer'
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
+import { once } from 'node:events'
 import { readFileSync, writeFileSync, existsSync, readdirSync, rmSync, mkdirSync, unlinkSync } from 'node:fs'
+import { createServer } from 'node:http'
 import { join } from 'node:path'
 
 const BASE_URL = process.env.TM_BASE_URL || 'http://127.0.0.1:8080'
@@ -31,11 +33,10 @@ const NAV_CACHE = join(TM_ROOT, 'data', 'navigation')
 const CONTENT_DIR = join(TM_ROOT, 'content')
 const PLUGIN_CACHE = join(TM_ROOT, 'data', 'readmemd')
 
-const SLUG = '96-readme-md-fixture'
-const PAGE_URL = '/readme-md-fixture'
-
-// A small, stable, public repository, and the sentence its readme opens with.
-const REPOSITORY = 'typemill/typemill'
+const RUN_ID = randomBytes(6).toString('hex')
+const SLUG = `96-readme-md-fixture-${RUN_ID}`
+const PAGE_URL = `/readme-md-fixture-${RUN_ID}`
+const REPOSITORY = `typemill/readme-fixture-${RUN_ID}`
 const UNREACHABLE_API = 'http://127.0.0.1:9/does-not-listen'
 
 const OWN_TEXT = 'This sentence belongs to the page itself.'
@@ -116,12 +117,10 @@ function writePage(meta, tab = 'readme') {
 }
 
 function removePage() {
-    for (const slug of [SLUG, '96-github-readme-fixture']) {
-        for (const ext of ['md', 'yaml', 'txt']) {
-            const file = join(CONTENT_DIR, `${slug}.${ext}`)
-            if (existsSync(file)) {
-                unlinkSync(file)
-            }
+    for (const ext of ['md', 'yaml', 'txt']) {
+        const file = join(CONTENT_DIR, `${SLUG}.${ext}`)
+        if (existsSync(file)) {
+            unlinkSync(file)
         }
     }
     clearNavigationCache()
@@ -166,10 +165,7 @@ function seedStoredCopy(markdown, { checkedSecondsAgo = 0, failure = null } = {}
 }
 
 function clearStoredCopies() {
-    rmSync(PLUGIN_CACHE, { recursive: true, force: true })
-    // Pre-rename suite left copies under the former folder name; they would be
-    // inherited and make "nothing stored" look filled.
-    rmSync(join(TM_ROOT, 'data', 'githubreadme'), { recursive: true, force: true })
+    rmSync(join(PLUGIN_CACHE, `${cacheKey(REPOSITORY)}.json`), { force: true })
 }
 
 async function read(page, url = PAGE_URL) {
@@ -461,8 +457,9 @@ async function assertPortableMarkdown(page) {
     assert(await root.$eval('p code', node => node.textContent === '[x] :rocket: ~old~ www.example.com'), 'code changed')
     assert(await root.$eval('h2[id="c--café-1"] a', node =>
         decodeURIComponent(node.hash) === '#c--café-1'), 'duplicate Unicode heading permalink broken')
-    assert(await root.$eval('a > picture source', node => node.srcset ===
-        'https://raw.githubusercontent.com/typemill/typemill/HEAD/a.png 1x, https://raw.githubusercontent.com/typemill/typemill/HEAD/b.png 2x'),
+    assert(await root.$eval('a > picture source', (node, repository) => node.srcset ===
+        `https://raw.githubusercontent.com/${repository}/HEAD/a.png 1x, https://raw.githubusercontent.com/${repository}/HEAD/b.png 2x`,
+        REPOSITORY),
         'responsive image candidate still points to this site')
     await page.waitForFunction(() => document.querySelectorAll('.readme-md math').length === 3)
     await page.waitForFunction(() => document.querySelector('.readme-md iframe')?.getBoundingClientRect().height > 10)
@@ -612,7 +609,7 @@ async function login(page) {
  * this proves two things at once: that the component took the tab over, and that
  * the core's own fields are still drawn inside it.
  */
-async function assertRefreshButton(page) {
+async function assertRefreshButton(page, apiBase) {
     // Unreachable, so the answer is the failure - and the stored copy has to
     // survive being refreshed at the wrong moment.
     configure({ api_base: UNREACHABLE_API, fresh_minutes: 60, timeout_seconds: 2 })
@@ -731,7 +728,7 @@ async function assertRefreshButton(page) {
     // Now the point of the button: a stored copy that is still well inside its
     // freshness window would not be checked for another hour, and pressing the
     // button has to fetch anyway.
-    configure({ api_base: 'https://api.github.com', fresh_minutes: 600, timeout_seconds: 10 })
+    configure({ api_base: apiBase, fresh_minutes: 600 })
     seedStoredCopy(`# Stored readme\n\n${STORED_TEXT}\n`, { checkedSecondsAgo: 0 })
 
     await page.goto(`${BASE_URL}/tm/content/visual${PAGE_URL}`, { waitUntil: 'networkidle2' })
@@ -760,10 +757,7 @@ async function assertRefreshButton(page) {
         return null
     })
 
-    if (fetched === null || !/Fetched|Geladen/i.test(fetched)) {
-        console.log(`note: GitHub did not serve the readme just now ("${fetched}"); the forced fetch was not proven`)
-        return
-    }
+    assert(/Fetched|Geladen/i.test(fetched ?? ''), `refresh: expected a successful fetch, got "${fetched}"`)
 
     // The page must now show what was fetched, not the copy that was fresh.
     const shown = await read(page)
@@ -806,30 +800,18 @@ async function assertAdminAccepts(page) {
     }
 }
 
-/**
- * The live fetch. Tolerant on purpose: this needs GitHub to answer this machine
- * at this moment, and a rate-limited run is not a broken plugin.
- */
-async function assertLiveFetch(page) {
-    configure({ api_base: 'https://api.github.com', fresh_minutes: 60, timeout_seconds: 8 })
+async function assertFetch(page, apiBase) {
+    configure({ api_base: apiBase, fresh_minutes: 60 })
     writePage({ repository: REPOSITORY, position: 'replace', droptitle: 'true' })
     clearStoredCopies()
 
     const result = await read(page)
-    assert(result.status === 200, `live fetch: the page answered with HTTP ${result.status}`)
-
-    if (result.origin !== 'network') {
-        console.log(`note: GitHub did not serve the readme just now (origin ${result.origin}); the live fetch was not proven`)
-        return false
-    }
-
-    assert(
-        result.readmeText !== null && result.readmeText.length > 200,
-        'live fetch: the readme came through almost empty'
-    )
+    assert(result.status === 200, `fetch: the page answered with HTTP ${result.status}`)
+    assert(result.origin === 'network', `fetch: expected a network response, got "${result.origin}"`)
+    assert(result.readmeText?.includes('Fetched from the fixture.'), 'fetch: the readme text did not render')
     assert(
         existsSync(join(PLUGIN_CACHE, `${cacheKey(REPOSITORY)}.json`)),
-        'live fetch: nothing was stored, so the next outage would empty the page'
+        'fetch: nothing was stored, so the next outage would empty the page'
     )
 
     // Relative links and pictures in the readme have to point back at GitHub.
@@ -845,15 +827,13 @@ async function assertLiveFetch(page) {
 
     assert(
         rewritten.relative.length === 0,
-        `live fetch: ${rewritten.relative.length} address(es) still point at this site: ${rewritten.relative.slice(0, 3).join(', ')}`
+        `fetch: ${rewritten.relative.length} address(es) still point at this site: ${rewritten.relative.slice(0, 3).join(', ')}`
     )
-    assert(rewritten.scripts === 0, 'live fetch: the readme brought markup that should have been removed')
+    assert(rewritten.scripts === 0, 'fetch: the readme brought markup that should have been removed')
 
     // Fetched once, then served from disk without asking again.
     const second = await read(page)
-    assert(second.origin === 'fresh', `live fetch: the second view asked GitHub again (origin ${second.origin})`)
-
-    return true
+    assert(second.origin === 'fresh', `fetch: the second view used "${second.origin}" instead of the stored copy`)
 }
 
 async function main() {
@@ -873,9 +853,25 @@ async function main() {
     }
 
     const browser = await puppeteer.launch(launchOptions)
+    const api = createServer((request, response) => {
+        if (request.method !== 'GET' || request.url !== `/repos/${REPOSITORY}/readme`) {
+            response.writeHead(404).end()
+            return
+        }
+        response.writeHead(200, { 'Content-Type': 'text/plain', ETag: '"readme-fixture"' })
+        response.end('# Network readme\n\nFetched from the fixture.\n\n[Guide](docs/guide.md)\n\n![Logo](logo.png)\n\n<form></form>\n')
+    })
 
     try {
+        api.listen(0, '127.0.0.1')
+        await once(api, 'listening')
+        const apiBase = `http://127.0.0.1:${api.address().port}`
         const page = await browser.newPage()
+
+        // Let Typemill create the cache directory on a fresh instance, so
+        // the web server owns it before the test seeds any entries.
+        await assertFetch(page, apiBase)
+        console.log('ok: readme md (network fetch and stored copy)')
 
         await assertStoredCopyCarriesThePage(page)
         console.log('ok: readme md (a stored copy carries the page when GitHub cannot be reached)')
@@ -901,21 +897,21 @@ async function main() {
         await assertPageWithoutRepository(page)
         console.log('ok: readme md (a page naming no repository is untouched)')
 
-        const proven = await assertLiveFetch(page)
-        console.log(`ok: readme md (live fetch${proven ? '' : ', skipped'})`)
-
         // Last, because these sign in and the pages above are read as a visitor.
         await assertAdminAccepts(page)
         console.log('ok: readme md (the plugins screen and the page meta tab)')
 
-        await assertRefreshButton(page)
+        await assertRefreshButton(page, apiBase)
         console.log('ok: readme md (the refresh button in the readme tab)')
     } finally {
-        await browser.close()
-        writeFileSync(SETTINGS_FILE, originalSettings)
-        removePage()
-        clearStoredCopies()
-        clearNavigationCache()
+        try {
+            await browser.close()
+        } finally {
+            api.close()
+            writeFileSync(SETTINGS_FILE, originalSettings)
+            removePage()
+            clearStoredCopies()
+        }
     }
 }
 

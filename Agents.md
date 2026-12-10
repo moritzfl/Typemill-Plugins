@@ -89,7 +89,7 @@ Browser tests live in `tests/browser/`:
 | `court-club.mjs` | What Court owes beyond the shared contract: canonical URLs and `noindex` for paginated and impossible pages, bounded pager controls, one target per post card, dark hover legibility, and the pager cell Next keeps to itself. |
 | `court-homepage.mjs` | Court's club homepage: crest/photo modes, working default CTAs, bounded published news, German labels, responsive light/dark layouts, empty content and real admin theme settings. |
 | `theme-scale.mjs` | Builds a folder of 200 posts and holds every own theme to the same contract: the folder page shows one page of posts, `/p/2` moves the list, the pager stays bounded, and no article becomes a menu link. |
-| `plugin-readmemd.mjs` | Points a page at a repository and then takes GitHub away: the stored copy has to carry the page. Also checks placement, a page naming no repository, the live fetch (tolerantly), and that the admin screens load. |
+| `plugin-readmemd.mjs` | Uses a local GitHub API fixture to check fetch, refresh and outage fallback. Also checks placement, a page naming no repository, and that the admin screens load. |
 | `site-builder.mjs` | Portable layouts across all maintained themes, focal crops, lightbox focus, native block editing/drafts, restricted-page JSON, shared footers, private design previews and saving. |
 | `designpanel-ux.mjs` | Designer preset/save scope, preview navigation and recovery, validation, responsive widths, German and dark mode. |
 | `site-authoring-ux.mjs` | Permission-aware page selection, local layout guidance, media dialog focus, draft isolation and German/mobile/dark layouts. |
