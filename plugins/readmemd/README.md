@@ -17,8 +17,9 @@ Coming from the older **GitHub Readme**? Pages keep working with their fields un
 the stored copies are taken over from `data/githubreadme/` the first time a page is viewed. The plugin
 settings are keyed by folder name, so copy `plugins.githubreadme` to `plugins.readmemd` in
 `settings.yaml` (token, API address, freshness, link text) and activate **Readme MD**. Without that,
-private-repository tokens and a GitHub Enterprise address fall back to the defaults. Delete the old
-plugin folder, and the old data folder once you have seen a page load.
+private-repository tokens and a GitHub Enterprise address fall back to the defaults. Disable the
+old plugin after activating **Readme MD**. Keep the old data folder until every stored copy you
+still need exists in `data/readmemd/`; each copy migrates on its own first use.
 
 ## Using it
 
@@ -93,9 +94,9 @@ every single page view on a request that cannot succeed, and every visitor would
 
 ## Cost of a page view
 
-At most one request per repository per freshness window (an hour by default), and that request is
-conditional — a readme that has not changed costs nothing from the hourly allowance. Within the window
-a page view touches nothing but a local file.
+A fresh stored copy (an hour by default) needs only a local file read. Once it is stale, a visit
+checks the repository, branch and file using the stored ETag if available. Simultaneous visits can
+start separate checks; a late failure or confirmation leaves a newer stored copy in place.
 
 Requests are given five seconds. That is deliberately short: it happens while a visitor waits, and a
 stored copy is a better answer than a slow one.

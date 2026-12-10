@@ -98,8 +98,8 @@ CSS with custom properties, so there is no build step.
 
 ### `syntax` — Syntax
 
-Highlights fenced code with [Shiki](https://shiki.style) and paints tokens in a light/dark colour pair (GitHub High
-Contrast by default, with One, Catppuccin, Vitesse, Rosé Pine, Solarized and Gruvbox also available). Which side shows
+Highlights fenced code with [Shiki](https://shiki.style), including JSONC and languages loaded on demand from bundled
+GitHub Linguist grammars. Tokens use a light/dark colour pair (GitHub High Contrast by default). Which side shows
 follows the system colour scheme (or a theme that keeps a dark code panel in light mode). Optional copy button, line
 numbers and word wrap. Themes own the panel chrome; the plugin owns only the tokens. Replaces Typemill's stock Highlight
 plugin when both would fight over the same blocks.
@@ -129,9 +129,9 @@ with settings retained for reinstallation. Bulk updates stay installed-only; con
 ### `siteblocks` — Site Blocks
 
 Native visual-editor forms for portable hero/CTA bands, columns, galleries,
-slideshows, masonry and tagged page collections. Includes focal-point crops,
-accessible lightboxes, shared footer fields across maintained themes and an
-optional public page-JSON endpoint. Uses Typemill's normal draft/publish flow.
+slideshows, masonry and tagged page collections. The content library publishes
+reusable blocks for linked insertion and shared footers across maintained themes.
+Includes focal-point crops, accessible lightboxes and an optional public page-JSON endpoint.
 
 → See [`plugins/siteblocks/README.md`](plugins/siteblocks/README.md) for the block schema and theme contract.
 
@@ -159,11 +159,11 @@ front whether the installation is able to update itself at all.
 
 ### `readmemd` — Readme MD
 
-Fills a page with a repository's readme, so the text is written once and lives where the code lives. A page names
+Fills a page with a GitHub repository's readme, so the text is written once and lives where the code lives. A page names
 `owner/name` in its **readme** meta tab and stays empty; the readme is fetched on the frontend, its relative links and
 pictures are pointed back at the repository, and its markup is limited to what belongs in an article. Every fetched
 readme is kept on disk and that copy carries the page whenever the forge is unreachable, rate-limits the site, or the
-repository goes away — so a page that has been filled once does not go empty. GitHub is the forge it reads today.
+repository goes away. GitHub-style alerts, collapsible sections, equations and Mermaid diagrams render locally.
 
 → See [`plugins/readmemd/README.md`](plugins/readmemd/README.md) for full documentation.
 
