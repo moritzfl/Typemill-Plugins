@@ -48,12 +48,12 @@ class ReadmeMdSourceTest extends TestCase
         return new ReadmeCache($this->directory);
     }
 
-    /** @param array<int, array<string, mixed>> $answers */
+    /** @param array<int, array<string, mixed>|callable(): array> $answers */
     private function client(array $answers): GitHubClient
     {
         return new class($answers) extends GitHubClient {
             public int $calls = 0;
-            /** @var array<int, array<string, mixed>> */
+            /** @var array<int, array<string, mixed>|callable(): array> */
             private array $answers;
 
             public function __construct(array $answers)
@@ -66,6 +66,9 @@ class ReadmeMdSourceTest extends TestCase
             {
                 $this->calls++;
                 $answer = array_shift($this->answers) ?? ['status' => 0, 'error' => 'No answer left.'];
+                if (is_callable($answer)) {
+                    $answer = $answer();
+                }
 
                 return $answer + [
                     'status' => 0,
@@ -138,6 +141,43 @@ class ReadmeMdSourceTest extends TestCase
         $again = $this->client([]);
         $this->assertSame('fresh', (new ReadmeSource($this->cache(), $again, 60))->markdownFor($this->reference)['origin']);
         $this->assertSame(0, $again->calls);
+    }
+
+    public function testALateConfirmationDoesNotRestoreTheOldReadme(): void
+    {
+        $cache = $this->cache();
+        $key = $this->reference->cacheKey();
+        $slug = $this->reference->slug();
+        $cache->store($key, $slug, '# Old', '"old"');
+        $this->ageStoredCopy(3600);
+
+        $client = $this->client([function () use ($cache, $key, $slug) {
+            $cache->store($key, $slug, '# New', '"new"');
+            return ['status' => 304, 'etag' => '"old"'];
+        }]);
+        $result = (new ReadmeSource($cache, $client, 1))->markdownFor($this->reference);
+
+        $this->assertSame('# New', $result['markdown']);
+        $this->assertSame('# New', $cache->read($key)['markdown']);
+        $this->assertSame('"new"', $cache->read($key)['etag']);
+    }
+
+    public function testALateFailedRefreshDoesNotDiscardTheFirstStoredReadme(): void
+    {
+        $cache = $this->cache();
+        $key = $this->reference->cacheKey();
+        $slug = $this->reference->slug();
+        $client = $this->client([function () use ($cache, $key, $slug) {
+            $cache->store($key, $slug, '# First copy', '"first"');
+            return ['status' => 503, 'error' => 'GitHub unavailable'];
+        }]);
+
+        $result = (new ReadmeSource($cache, $client))->refresh($this->reference);
+
+        $this->assertSame('cache', $result['origin']);
+        $this->assertSame('# First copy', $result['markdown']);
+        $this->assertSame('# First copy', $cache->read($key)['markdown']);
+        $this->assertNull($cache->read($key)['failure']);
     }
 
     /** The promise. Every way GitHub can decline still leaves the page filled. */

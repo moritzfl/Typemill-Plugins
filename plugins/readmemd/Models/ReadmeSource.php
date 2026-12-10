@@ -73,20 +73,21 @@ class ReadmeSource
         }
 
         if ($response['status'] === 304 && $cached !== null) {
-            $this->cache->confirm($key, $cached, $response['etag']);
+            if (!$this->cache->confirm($key, $cached, $response['etag'])) {
+                $current = $this->cache->read($key);
+                if ($current !== $cached && $current !== null && $current['markdown'] !== '') {
+                    $stale = $this->isStale($current);
+                    return $this->answer(
+                        $current['markdown'], $stale ? 'cache' : 'fresh',
+                        $this->cache->age($current), $stale, $current['failure'], true, $reference
+                    );
+                }
+            }
 
             return $this->answer($cached['markdown'], 'confirmed', 0, false, null, true, $reference);
         }
 
-        $failure = $response['error'] ?? 'GitHub could not be reached.';
-        $this->cache->rememberFailure($key, $reference->slug(), $failure, $entry);
-
-        // The whole point: a failure does not empty the page.
-        if ($cached !== null) {
-            return $this->answer($cached['markdown'], 'cache', $this->cache->age($cached), true, $failure, true, $reference);
-        }
-
-        return $this->answer(null, 'none', null, true, $failure, true, $reference);
+        return $this->failedFetch($reference, $entry, $response['error']);
     }
 
     /**
@@ -107,7 +108,6 @@ class ReadmeSource
     {
         $key = $reference->cacheKey();
         $entry = $this->cache->read($key);
-        $cached = ($entry !== null && $entry['markdown'] !== '') ? $entry : null;
 
         $response = $this->client->fetchFile($reference, null);
 
@@ -117,11 +117,19 @@ class ReadmeSource
             return $this->answer($response['markdown'], 'network', 0, false, null, true, $reference);
         }
 
-        $failure = $response['error'] ?? 'GitHub could not be reached.';
-        $this->cache->rememberFailure($key, $reference->slug(), $failure, $entry);
+        return $this->failedFetch($reference, $entry, $response['error']);
+    }
 
-        if ($cached !== null) {
-            return $this->answer($cached['markdown'], 'cache', $this->cache->age($cached), true, $failure, true, $reference);
+    private function failedFetch(RepositoryReference $reference, ?array $entry, ?string $error): array
+    {
+        $key = $reference->cacheKey();
+        $failure = $error ?? 'GitHub could not be reached.';
+        if (!$this->cache->rememberFailure($key, $reference->slug(), $failure, $entry)) {
+            $entry = $this->cache->read($key) ?? $entry;
+        }
+
+        if ($entry !== null && $entry['markdown'] !== '') {
+            return $this->answer($entry['markdown'], 'cache', $this->cache->age($entry), true, $failure, true, $reference);
         }
 
         return $this->answer(null, 'none', null, true, $failure, true, $reference);

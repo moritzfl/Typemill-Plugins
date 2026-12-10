@@ -93,6 +93,7 @@ class ReadmeCache
      */
     public function confirm(string $key, array $entry, ?string $etag = null): bool
     {
+        $previous = $entry;
         $entry['checked_at'] = time();
         $entry['failed_at'] = null;
         $entry['failure'] = null;
@@ -101,7 +102,7 @@ class ReadmeCache
             $entry['etag'] = $etag;
         }
 
-        return $this->write($key, $entry);
+        return $this->write($key, $entry, static fn (?array $current): bool => $current === $previous);
     }
 
     /**
@@ -115,6 +116,7 @@ class ReadmeCache
      */
     public function rememberFailure(string $key, string $slug, string $failure, ?array $entry): bool
     {
+        $previous = $entry;
         $entry = $entry ?? [
             'slug' => $slug,
             'markdown' => '',
@@ -126,7 +128,7 @@ class ReadmeCache
         $entry['failed_at'] = time();
         $entry['failure'] = $failure;
 
-        return $this->write($key, $entry);
+        return $this->write($key, $entry, static fn (?array $current): bool => $current === $previous);
     }
 
     /**
@@ -152,16 +154,17 @@ class ReadmeCache
             return null;
         }
 
-        // Whole or not at all, same as write(): a half-copied file would make
-        // the next read discard a good former copy forever.
+        // Publish the whole file without replacing a copy another request
+        // may have stored since read() checked for it.
         if (is_dir($this->directory) || @mkdir($this->directory, 0755, true) || is_dir($this->directory)) {
             $temporary = $target . '.' . bin2hex(random_bytes(4)) . '.tmp';
 
-            if (@copy($former, $temporary) && @rename($temporary, $target)) {
+            $published = @copy($former, $temporary) && @link($temporary, $target);
+            @unlink($temporary);
+            clearstatcache(true, $target);
+            if ($published || is_file($target)) {
                 return $target;
             }
-
-            @unlink($temporary);
         }
 
         // The data folder could not be written to; serve from where the copy is.
@@ -176,7 +179,7 @@ class ReadmeCache
         return $checked > 0 ? max(0, time() - $checked) : null;
     }
 
-    private function write(string $key, array $entry): bool
+    private function write(string $key, array $entry, ?callable $canReplace = null): bool
     {
         $file = $this->fileFor($key);
         if ($file === null) {
@@ -192,15 +195,34 @@ class ReadmeCache
             return false;
         }
 
-        // Written beside the target and moved into place, so a reader either
-        // sees the previous entry or the new one, never a half of either.
-        $temporary = $file . '.' . bin2hex(random_bytes(4)) . '.tmp';
-
-        if (@file_put_contents($temporary, $json, LOCK_EX) === false) {
+        // The check and the write share a lock. A timeout or 304 based on an
+        // older snapshot must not replace a successful concurrent fetch.
+        $lock = @fopen($this->directory . DIRECTORY_SEPARATOR . 'write.lock', 'c');
+        if ($lock === false) {
             return false;
         }
 
-        if (!@rename($temporary, $file)) {
+        try {
+            if (!@flock($lock, LOCK_EX)) {
+                return false;
+            }
+            clearstatcache(true, $file);
+            if ($canReplace !== null && !$canReplace($this->read($key))) {
+                return false;
+            }
+
+            return $this->writeAtomically($file, $json);
+        } finally {
+            fclose($lock);
+        }
+    }
+
+    private function writeAtomically(string $file, string $json): bool
+    {
+        // Written beside the target and moved into place, so a reader either
+        // sees the previous entry or the new one, never a half of either.
+        $temporary = $file . '.' . bin2hex(random_bytes(4)) . '.tmp';
+        if (@file_put_contents($temporary, $json) !== strlen($json) || !@rename($temporary, $file)) {
             @unlink($temporary);
 
             return false;
