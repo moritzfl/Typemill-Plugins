@@ -148,7 +148,7 @@ docker compose -f docker-compose.typemill.yml up -d --build
 The first run takes a minute to clone and build Typemill. Subsequent starts are instant
 (Docker caches the built image).
 
-The mapped URL is:
+The test instance is published on loopback only:
 
 ```
 http://127.0.0.1:8080
@@ -167,10 +167,10 @@ To test against a different version, update the `TYPEMILL_VERSION` build argumen
 build:
   context: ./docker/typemill
   args:
-    TYPEMILL_VERSION: v2.28.3
+    TYPEMILL_VERSION: v2.29.0
 ```
 
-After changing the tag, rebuild with `--build` to pick it up.
+After changing the tag, run `npm run test:setup` or rebuild manually with `--build`.
 
 ## Persistent Local State
 

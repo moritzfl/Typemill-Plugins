@@ -3,7 +3,7 @@
  * Provisions a Typemill Docker instance for automated API testing.
  *
  * What it does:
- *   1. Starts the Typemill Docker container (if not running).
+ *   1. Builds the pinned Typemill image and starts the Docker container.
  *   2. Waits for the instance to respond over HTTP.
  *   3. Writes the minimal settings + admin user that Typemill needs to skip
  *      the setup wizard — using PHP inside the container so password hashing
@@ -12,8 +12,8 @@
  *      without any manual configuration.
  *   5. Verifies that the admin login actually succeeds.
  *
- * The script is idempotent: if settings/settings.yaml and the admin user file
- * already exist inside the container, provisioning is skipped.
+ * Existing settings are kept, required plugins are enabled, and the test
+ * admin credentials are refreshed on each run.
  *
  * Credentials are fixed test-only values; do not use them in production.
  */
@@ -107,7 +107,7 @@ log('Starting Docker container...')
 
 const upResult = spawnSync(
     'docker',
-    ['compose', '-f', COMPOSE_FILE, 'up', '-d'],
+    ['compose', '-f', COMPOSE_FILE, 'up', '-d', '--build'],
     { stdio: 'inherit' }
 )
 

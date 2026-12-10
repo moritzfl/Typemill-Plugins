@@ -1,16 +1,16 @@
 services:
   typemill:
     build:
-      # Local Dockerfile mirrors upstream Typemill v2.28.3 and adds the PHP zip extension.
+      # Local Dockerfile mirrors upstream Typemill v2.29.0 and adds the PHP zip extension.
       context: ./docker/typemill
       args:
-        TYPEMILL_VERSION: v2.28.3
+        TYPEMILL_VERSION: v2.29.0
     # Chromium (browser tests) crashes with SIGTRAP under Docker's default
     # seccomp profile; this is a local test container only.
     security_opt:
       - seccomp=unconfined
     ports:
-      - "8080:80"
+      - "127.0.0.1:8080:80"
     volumes:
       - ./plugins:/var/www/html/plugins
       - ./themes:/var/www/html/themes
