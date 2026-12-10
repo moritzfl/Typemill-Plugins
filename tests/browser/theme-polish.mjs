@@ -95,7 +95,8 @@ async function main() {
                 const target = await page.$eval(`${card} a`, link => link.href)
                 await Promise.all([
                     page.waitForNavigation({ waitUntil: 'networkidle2' }),
-                    page.click(`${card} img`),
+                    // The single card link may deliberately cover the thumbnail.
+                    page.click(`${card} img`, { checkCoverage: false }),
                 ])
                 assert.equal(page.url(), target, `${theme}: thumbnail is not clickable`)
                 if (theme === 'medium') {
