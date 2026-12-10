@@ -8,7 +8,7 @@
   },
   "devDependencies": {
     "esbuild": "^0.28.2",
-    "shiki": "^4.6.0",
+    "shiki": "^4.6.1",
     "yaml": "^2.9.1"
   }
 }
