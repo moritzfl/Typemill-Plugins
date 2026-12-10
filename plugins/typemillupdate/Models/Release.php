@@ -161,7 +161,7 @@ class Release
         $success = curl_exec($curl);
         $status = (int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
         $error = curl_error($curl);
-        curl_close($curl);
+        unset($curl);
         fclose($handle);
 
         if ($success === false) {
@@ -207,7 +207,9 @@ class Release
         // ignore_errors keeps the stream open for 4xx and 5xx too, so the
         // status has to be inspected explicitly. Without this an error page
         // would be written out and then handed on as if it were the archive.
-        $status = self::statusFromHeaders($http_response_header ?? []);
+        $headers = function_exists('http_get_last_response_headers')
+            ? http_get_last_response_headers() : ($http_response_header ?? []);
+        $status = self::statusFromHeaders($headers ?? []);
         if ($status !== 200) {
             fclose($source);
 
@@ -456,7 +458,6 @@ class Release
             $body = curl_exec($curl);
             $status = (int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
             $error = curl_error($curl);
-            curl_close($curl);
 
             if ($body === false) {
                 return ['status' => 0, 'body' => null, 'error' => 'Could not reach typemill.net: ' . $error];
@@ -480,7 +481,10 @@ class Release
             return ['status' => 0, 'body' => null, 'error' => 'Could not reach typemill.net. Check outbound network access.'];
         }
 
-        return ['status' => self::statusFromHeaders($http_response_header ?? []), 'body' => $body, 'error' => null];
+        $received = function_exists('http_get_last_response_headers')
+            ? http_get_last_response_headers() : ($http_response_header ?? []);
+
+        return ['status' => self::statusFromHeaders($received ?? []), 'body' => $body, 'error' => null];
     }
 
     /**

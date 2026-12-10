@@ -335,7 +335,6 @@ class Installer
         $body = curl_exec($curl);
         $status = (int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
         $error = curl_error($curl);
-        curl_close($curl);
 
         if ($body === false || $status === 0) {
             return ['conclusive' => false, 'ok' => true, 'status' => 0, 'detail' => 'The site could not be reached for the self-test: ' . $error];

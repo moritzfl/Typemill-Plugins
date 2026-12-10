@@ -203,7 +203,6 @@ final class GitHub
         $body = curl_exec($curl);
         $status = (int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
         $error = curl_error($curl);
-        curl_close($curl);
 
         if ($body === false) {
             return self::problem('GitHub could not be reached. ' . $error, 'err_offline');
@@ -269,7 +268,7 @@ final class GitHub
         $ok = curl_exec($curl);
         $status = (int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
         $error = curl_error($curl);
-        curl_close($curl);
+        unset($curl);
         fclose($handle);
 
         if ($aborted) {

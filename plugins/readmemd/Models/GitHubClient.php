@@ -125,8 +125,12 @@ class GitHubClient
             ],
         ]);
 
+        if (function_exists('http_clear_last_response_headers')) {
+            http_clear_last_response_headers();
+        }
         $body = @file_get_contents($url, false, $context, 0, self::MAX_RESPONSE_BYTES);
-        $received = $http_response_header ?? [];
+        $received = function_exists('http_get_last_response_headers')
+            ? (http_get_last_response_headers() ?? []) : ($http_response_header ?? []);
 
         if ($body === false && $received === []) {
             return [

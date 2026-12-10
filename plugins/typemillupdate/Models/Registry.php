@@ -36,8 +36,8 @@ class Registry
     /**
      * Ask the directory for the named plugins.
      *
-     * The response is a map of slug => details. A slug that is not listed is
-     * simply absent: the directory does not 404 for unknown names.
+     * The response is a map of slug => details. Unlisted slugs are omitted,
+     * or the directory replies "no data found" if none of them are listed.
      *
      * @param array<int, string> $slugs
      * @return array{plugins: array<string, array<string, mixed>>, error: ?string, error_key: ?string, error_params: array}
@@ -62,6 +62,11 @@ class Registry
             return ['plugins' => []] + self::problem($result['error'], 'err_plugin_check_offline');
         }
 
+        $decoded = json_decode((string) $result['body'], true);
+        if ($result['status'] === 404 && ($decoded['errors'] ?? null) === 'no data found') {
+            return ['plugins' => [], 'error' => null, 'error_key' => null, 'error_params' => []];
+        }
+
         if ($result['status'] !== 200) {
             return ['plugins' => []] + self::problem(
                 'plugins.typemill.net answered with HTTP ' . $result['status'] . '.',
@@ -70,7 +75,6 @@ class Registry
             );
         }
 
-        $decoded = json_decode((string) $result['body'], true);
         $raw = $decoded['plugins'] ?? null;
         if (!is_array($raw)) {
             return ['plugins' => []] + self::problem(
@@ -397,7 +401,6 @@ class Registry
             $body = curl_exec($curl);
             $status = (int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
             $error = curl_error($curl);
-            curl_close($curl);
 
             if ($body === false) {
                 return ['status' => 0, 'body' => null, 'error' => 'Could not reach plugins.typemill.net: ' . $error];
@@ -421,7 +424,10 @@ class Registry
             return ['status' => 0, 'body' => null, 'error' => 'Could not reach plugins.typemill.net. Check outbound network access.'];
         }
 
-        return ['status' => self::statusFromHeaders($http_response_header ?? []), 'body' => $body, 'error' => null];
+        $received = function_exists('http_get_last_response_headers')
+            ? http_get_last_response_headers() : ($http_response_header ?? []);
+
+        return ['status' => self::statusFromHeaders($received ?? []), 'body' => $body, 'error' => null];
     }
 
     private static function statusFromHeaders(array $headers): int
