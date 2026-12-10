@@ -139,10 +139,17 @@ try {
     for (const url of ['/site-builder-news/private', '/site-builder-news/hidden', '/site-builder-news/draft']) {
         assert.equal((await fetch(base + '/siteblocks.json?url=' + url)).status, 404)
     }
-    // Restrictions on a folder must also hide otherwise-public children.
+    // With hidden restrictions enabled, the core page and the public JSON
+    // must both stop serving an otherwise-public child of a restricted folder.
+    const childUrl = base + '/site-builder-news/public'
+    assert.equal((await fetch(childUrl)).status, 200)
+    settings.pageaccess = true
+    settings.hiderestrictedpageslive = true
+    writeFileSync(settingsFile, yaml(settings))
     writeFileSync(join(folder, 'index.yaml'), yaml({ meta: { title: 'Club news', allowedrole: 'administrator', contains: 'posts' } })); clear()
+    assert.equal((await fetch(childUrl, { redirect: 'manual' })).status, 404)
     assert.equal((await fetch(base + '/siteblocks.json?url=/site-builder-news/public')).status, 404)
-    console.log('ok: public JSON excludes drafts, hidden pages and restricted ancestors')
+    console.log('ok: public JSON excludes drafts and hidden pages; restricting a folder hides its children in HTML and JSON')
 
     settings.theme = 'court'; writeFileSync(settingsFile, yaml(settings)); clear()
     await page.setViewport({ width: 1600, height: 1000 })
