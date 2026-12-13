@@ -1,0 +1,253 @@
+<?php
+
+namespace Plugins\contactinbox;
+
+use Plugins\contactinbox\Models\Inbox;
+use Plugins\contactinbox\Models\Smtp;
+use Plugins\contactinbox\Models\Submission;
+use Psr\Http\Message\ResponseInterface as Response;
+use Psr\Http\Message\ServerRequestInterface as Request;
+use Typemill\Plugin;
+use Typemill\Static\Session;
+use Typemill\Static\Translations;
+
+class contactinbox extends Plugin
+{
+    private bool $loaded = false;
+    private ?array $formDestinations = null;
+
+    public static function getSubscribedEvents()
+    {
+        return [
+            'onShortcodeFound' => ['onShortcodeFound', 0],
+            'onSystemnaviLoaded' => ['onSystemnaviLoaded', 0],
+            'onResourcesLoaded' => ['onResourcesLoaded', 0],
+            'onPageReady' => ['onPageReady', 0],
+        ];
+    }
+
+    public static function addNewRoutes()
+    {
+        $admin = ['resource' => 'contactinbox', 'privilege' => 'update'];
+        return [
+            ['httpMethod' => 'post', 'route' => '/api/v1/contactinbox/submit', 'name' => 'contactinbox.submit',
+                'class' => self::class . ':submit'],
+            $admin + ['httpMethod' => 'get', 'route' => '/tm/contactinbox', 'name' => 'contactinbox.admin',
+                'class' => 'Typemill\Controllers\ControllerWebSystem:blankSystemPage'],
+            $admin + ['httpMethod' => 'get', 'route' => '/api/v1/contactinbox/state', 'name' => 'contactinbox.state',
+                'class' => self::class . ':state'],
+            $admin + ['httpMethod' => 'post', 'route' => '/api/v1/contactinbox/action', 'name' => 'contactinbox.action',
+                'class' => self::class . ':action'],
+        ];
+    }
+
+    // Typemill grants new resources only to administrators by default.
+    public function onResourcesLoaded($event)
+    {
+        $event->setData(array_merge($event->getData(), ['contactinbox']));
+    }
+
+    public static function directory(): string
+    {
+        return getenv('TYPEMILL_CONTACTINBOX_DIR') ?: dirname(__DIR__, 2) . '/data/contactinbox';
+    }
+
+    public function onSystemnaviLoaded($event)
+    {
+        $navi = $event->getData();
+        $title = Translations::translate('Contact inbox');
+        // Make stalled notifications visible even when nobody opens the inbox.
+        if (is_file(self::directory() . '/' . Inbox::FILE)) {
+            try {
+                $pending = (new Inbox(self::directory()))->pending();
+                if ($pending) {
+                    $title = $this->german() ? "Kontaktpostfach ($pending ausstehend)" : "Contact inbox ($pending pending)";
+                }
+            } catch (\Throwable $e) {
+                $title .= ' (!)';
+            }
+        }
+        $navi['Contactinbox'] = ['title' => $title, 'routename' => 'contactinbox.admin', 'icon' => 'icon-list',
+            'aclresource' => 'contactinbox', 'aclprivilege' => 'update'];
+        if (trim($this->route, '/') === 'tm/contactinbox') {
+            $navi['Contactinbox']['active'] = true;
+            $this->addCSS('/contactinbox/assets/inbox.css');
+            $this->addInlineJS('const contactTemplate = ' . json_encode(file_get_contents(__DIR__ . '/assets/inbox.html')) . ';'
+                . file_get_contents(__DIR__ . '/assets/inbox.js'));
+        }
+        $event->setData($navi);
+    }
+
+    private function german(): bool
+    {
+        return str_starts_with($this->getSettings()['language'] ?? 'en', 'de');
+    }
+
+    public function onShortcodeFound($event)
+    {
+        $code = $event->getData();
+        if (!is_array($code)) { return; }
+        if (($code['name'] ?? '') === 'registershortcode') {
+            $code['data']['contactinbox'] = ['target' => 'default'];
+            $event->setData($code);
+            return;
+        }
+        if (($code['name'] ?? '') !== 'contactinbox') { return; }
+        $target = empty($code['params']) ? 'default' : ($code['params']['target'] ?? '');
+        $de = $this->german();
+        $event->setData($de ? '<p>Das Kontaktformular ist derzeit nicht verfügbar.</p>'
+            : '<p>The contact form is currently unavailable.</p>');
+        if (!Submission::validTarget($target)) { return; }
+        if ($this->adminroute || str_starts_with($this->route, 'api/')) {
+            $event->setData('<p>Contact Inbox · ' . $target . '</p>');
+            return;
+        }
+        try {
+            // Typemill can parse the same shortcode several times for one page.
+            $this->formDestinations ??= (new Inbox(self::directory()))->destinations();
+            $recipient = $this->formDestinations[$target] ?? null;
+            if (!$recipient) { return; }
+            // Start a visitor session only where a form is actually rendered.
+            Session::startSessionForSegments([''], $this->route, $this->urlinfo()['scheme']);
+            if (session_status() !== PHP_SESSION_ACTIVE) { return; }
+            header('Cache-Control: private, no-store');
+            $_SESSION['contactinbox'] ??= bin2hex(random_bytes(32));
+            $token = Submission::issue($_SESSION['contactinbox'], $target, $recipient);
+            $base = '/' . trim($this->urlinfo()['basepath'], "/\\");
+            $action = htmlspecialchars(rtrim($base, '/') . '/api/v1/contactinbox/submit', ENT_QUOTES, 'UTF-8');
+            if (!$this->loaded) {
+                $this->addCSS('/contactinbox/assets/form.css');
+                $this->addJS('/contactinbox/assets/form.js', 'defer');
+                $this->loaded = true;
+            }
+            $event->setData(require __DIR__ . '/form.php');
+        } catch (\Throwable $e) {
+            error_log('Contact Inbox: cannot open form. Check sessions and storage.');
+        }
+    }
+
+    public function submit(Request $request, Response $response): Response
+    {
+        $input = (array) $request->getParsedBody();
+        $target = $input['target'] ?? '';
+        $token = $input['token'] ?? '';
+        $key = $_SESSION['contactinbox'] ?? '';
+        if (!is_string($target) || !Submission::validTarget($target) || !is_string($token) || $key === ''
+            || $request->getHeaderLine('Sec-Fetch-Site') === 'cross-site') {
+            return $this->receipt($request, $response, 'expired', 403);
+        }
+        $fields = Submission::fields($input);
+        if (!$fields) { return $this->receipt($request, $response, 'invalid', 422); }
+        try {
+            $inbox = new Inbox(self::directory());
+            $recipient = $inbox->recipient($target) ?? '';
+            $id = Submission::reference($token, $key, $target, $recipient);
+            if (!$id || !$recipient) { return $this->receipt($request, $response, 'expired', 403); }
+            $result = $inbox->receive($id, $target, $recipient, $fields, $request->getServerParams()['REMOTE_ADDR'] ?? '');
+        } catch (\Throwable $e) {
+            error_log('Contact Inbox: unable to save submission. Check SQLite and available disk space.');
+            return $this->receipt($request, $response, 'unavailable', 503);
+        }
+        if ($result === 'limited') { return $this->receipt($request, $response, 'limited', 429); }
+        if ($result === 'expired') { return $this->receipt($request, $response, 'expired', 409); }
+        if ($result === 'received') { $this->schedule($id); }
+        return $this->receipt($request, $response, 'received', 200, $id);
+    }
+
+    private function receipt(Request $request, Response $response, string $code, int $status, string $id = ''): Response
+    {
+        $messages = [
+            'received' => ['Your message was saved. Reference: ', 'Ihre Nachricht wurde gespeichert. Referenz: '],
+            'expired' => ['This form has expired or was already used. Copy your text and reload the page.',
+                'Das Formular ist abgelaufen oder wurde bereits verwendet. Kopieren Sie Ihren Text und laden Sie die Seite neu.'],
+            'invalid' => ['Please check your name, email and message.', 'Bitte prüfen Sie Name, E-Mail-Adresse und Nachricht.'],
+            'limited' => ['Too many messages. Please try again in 10 minutes.',
+                'Zu viele Nachrichten. Bitte versuchen Sie es in 10 Minuten erneut.'],
+            'unavailable' => ['Could not save your message. Please try again later.',
+                'Ihre Nachricht konnte nicht gespeichert werden. Bitte versuchen Sie es später erneut.'],
+        ];
+        $text = $messages[$code][(int) $this->german()] . $id;
+        if (str_contains($request->getHeaderLine('Accept'), 'application/json')) {
+            return $this->json($response, ['message' => $text, 'reference' => $id], $status);
+        }
+        $response->getBody()->write($text);
+        return $response->withHeader('Content-Type', 'text/plain; charset=utf-8')->withHeader('Cache-Control', 'no-store')->withStatus($status);
+    }
+
+    public function onPageReady($event)
+    {
+        if (is_file(self::directory() . '/' . Inbox::FILE)) { $this->schedule(); }
+    }
+
+    // Low-volume installations without cron get one due retry per page view.
+    // The local commit is complete before any attempt to open a mail socket.
+    private function schedule(?string $id = null): void
+    {
+        register_shutdown_function(function () use ($id) {
+            try {
+                $inbox = new Inbox(self::directory());
+                $id ??= $inbox->next();
+                if (!$id) { return; }
+                ignore_user_abort(true);
+                if (session_status() === PHP_SESSION_ACTIVE) { session_write_close(); }
+                if (function_exists('fastcgi_finish_request')) { fastcgi_finish_request(); }
+                $inbox->deliver($id, [new Smtp($this->getSettings()), 'send']);
+            } catch (\Throwable $e) {
+                error_log('Contact Inbox: background delivery unavailable. Check the inbox and worker.');
+            }
+        });
+    }
+
+    public function state(Request $request, Response $response): Response
+    {
+        try {
+            $params = $request->getQueryParams();
+            $inbox = new Inbox(self::directory());
+            $page = $inbox->page((int) ($params['page'] ?? 1), !empty($params['pending']));
+            return $this->json($response, $page + ['smtp' => (new Smtp($this->getSettings()))->configured()]);
+        } catch (\Throwable $e) {
+            return $this->json($response, ['error' => 'storage'], 503);
+        }
+    }
+
+    public function action(Request $request, Response $response): Response
+    {
+        if ($request->getHeaderLine('X-Session-Auth') !== 'true' || $request->getHeaderLine('Sec-Fetch-Site') === 'cross-site') {
+            return $this->json($response, ['error' => 'forbidden'], 403);
+        }
+        $params = (array) $request->getParsedBody();
+        $action = $params['action'] ?? '';
+        $target = $params['target'] ?? '';
+        $recipient = $params['recipient'] ?? '';
+        $previous = $params['previous'] ?? '';
+        $id = $params['id'] ?? '';
+        foreach ([$action, $target, $recipient, $previous, $id] as $value) {
+            if (!is_string($value)) { return $this->json($response, ['error' => 'invalid'], 422); }
+        }
+        try {
+            $inbox = new Inbox(self::directory());
+            if ($action === 'test' && $recipient === $inbox->recipient($target)) {
+                $error = (new Smtp($this->getSettings()))->send(['target' => $target,
+                    'recipient' => $recipient, 'id' => bin2hex(random_bytes(12)),
+                    'name' => 'Contact Inbox', 'message' => 'SMTP test: ' . $target]);
+                return $this->json($response, ['error' => $error]);
+            }
+            $ok = match ($action) {
+                'save' => $recipient !== '' && $inbox->changeDestination($target, $previous, $recipient),
+                'remove' => $inbox->changeDestination($target, $previous, ''),
+                'delete' => $inbox->delete($id),
+                'retry' => $inbox->deliver($id, [new Smtp($this->getSettings()), 'send'], $recipient),
+                default => false,
+            };
+            return $this->json($response, ['error' => $ok ? null : ($action === 'retry' ? 'retry' : 'conflict')]);
+        } catch (\Throwable $e) {
+            return $this->json($response, ['error' => 'storage'], 503);
+        }
+    }
+
+    private function json(Response $response, array $data, int $status = 200): Response
+    {
+        $response->getBody()->write(json_encode($data, JSON_THROW_ON_ERROR));
+        return $response->withHeader('Content-Type', 'application/json')->withHeader('Cache-Control', 'no-store')->withStatus($status);
+    }
+}

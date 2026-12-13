@@ -1,0 +1,91 @@
+# Contact Inbox
+
+A contact form for Typemill with a private inbox and SMTP notifications. The visitor
+gets a reference **only after the message is committed to disk**. SMTP can be down
+and an administrator can still read and answer the message.
+
+## Set up
+
+1. Copy `contactinbox` into `plugins/` and activate **Contact Inbox**. Tested with
+   Typemill 2.29.0, PHP 8.5, PDO SQLite, mbstring, OpenSSL and the PHPMailer bundled
+   with Typemill. Use HTTPS and a persistent local filesystem.
+2. In **System → Email**, configure Mail From, SMTP host, port and security.
+   Choose **TLS/STARTTLS** (usually 587) or **SSL/TLS** (usually 465). Enable
+   authentication and enter the username and password if required by the relay.
+   Typemill keeps the password in its own secrets file. The plugin verifies the
+   server certificate and never falls back to plaintext or PHP `mail()`.
+3. As an administrator, open **System → Contact inbox → Destinations**. Add an
+   alias and a single mailbox for each contact point. Use **Send test** and check
+   the actual mailbox, including spam. For example:
+
+   | Alias | Private recipient |
+   | --- | --- |
+   | `membership` | `members@example.org` |
+   | `press` | `newsroom@example.org` |
+
+4. Put the generated shortcode on its own line on the appropriate page:
+
+   ```text
+   [:contactinbox target="membership":]
+   ```
+
+   For another team, use `[:contactinbox target="press":]`. Multiple forms can
+   share a page. `[:contactinbox:]` uses the alias `default` if you created it.
+   An unknown destination displays an unavailable notice. Aliases start with a
+   lowercase letter and may contain lowercase letters, digits, `_` and `-`
+   (40 characters maximum). Never put a mailbox address in the shortcode.
+5. Submit a message as a signed-out visitor. Match the reference in the browser,
+   administrator inbox and email subject. Check that replying goes to the visitor.
+   The visitor's address is unverified and is used only for Reply-To and message
+   content, never as the sender or a notification destination.
+
+## Reliable retries
+
+The first attempt runs at the end of the submission request. After a failure,
+retries are due after 1, 5, 15 and 60 minutes, then every 6 hours. A public page
+view can pick up one due message. For reliable retries even on quiet sites, **run
+the CLI worker every minute** as the same OS user as web PHP. For example, in
+that user's crontab:
+
+```cron
+* * * * * /usr/bin/php /var/www/html/plugins/contactinbox/worker.php
+```
+
+The worker handles up to 20 due messages, runs retention cleanup and exits nonzero
+on configuration, storage or delivery failures. Monitor its exit status. The
+inbox shows a warning if it has not checked in within 15 minutes. A pending
+count also appears in System navigation. Use **Pending only** to review failed
+notifications and **Retry now** after correcting SMTP settings. Changing or
+removing a destination pauses automatic sending of messages addressed to the
+previous mailbox. Retrying to a changed address asks for confirmation.
+
+**Accepted by SMTP** means the relay accepted responsibility for the email.
+It can still bounce or end up in spam. Monitor the sender mailbox for bounces.
+If a connection drops just after acceptance, a retry can produce a second email
+with the same Message-ID and reference. Repeating the same form POST returns the
+original reference without queuing a second message.
+
+## Privacy and storage
+
+- Only administrators have the inbox permission by default. All destinations
+  share that inbox. Public HTML and receipts contain no recipient addresses.
+  Messages are plain text. No automatic reply is sent to the visitor.
+- The database is `data/contactinbox/.inbox.sqlite`. It holds private content
+  and destination addresses in cleartext. Keep `data/` and `settings/` blocked
+  from HTTP access. To use a private directory outside the web root, set
+  `TYPEMILL_CONTACTINBOX_DIR` to the same absolute directory for both web PHP and
+  the worker **before setup**. Back up this database separately using SQLite's
+  backup facility. It is not part of a Versions content export.
+- Cleanup on new submissions and worker runs removes messages 30 days after
+  SMTP acceptance. Pending messages remain until accepted or explicitly deleted.
+  Deleting a message also cancels its pending notification. Include these
+  details in the site's privacy notice.
+- Forms use a session cookie and a two-hour signed token bound to the destination.
+  Exclude form pages from shared HTML caches. The form works without JavaScript;
+  with JavaScript it also preserves typed text on errors and connection loss.
+- The plugin validates all fields, includes a honeypot and limits new submissions
+  to 5 per client and 100 site-wide per 10 minutes. Behind a reverse proxy,
+  configure the web server to populate `REMOTE_ADDR` from trusted proxies only.
+  The plugin stores a keyed digest rather than a raw IP, cleared on the next
+  cleanup after 10 minutes. Submission IDs are retained for two hours after
+  submission to prevent replay even after deletion.

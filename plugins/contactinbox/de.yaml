@@ -1,0 +1,30 @@
+CONTACT_INBOX: Kontaktpostfach
+MESSAGES_ARE_SAVED_LOCALLY_SET_UP_SMTP_WITH_TLS_IN_SYSTEM_→_EMAIL_TO_SEND_NOTIFICATIONS: 'Nachrichten werden lokal gespeichert. Richten Sie unter System → E-Mail SMTP mit TLS für Benachrichtigungen ein.'
+RETRIES_DEPEND_ON_PAGE_VISITS_SCHEDULE_PLUGINS_CONTACTINBOX_WORKER_PHP_EVERY_MINUTE_FOR_RELIABLE_DELIVERY: 'Wiederholungen hängen von Seitenaufrufen ab. Führen Sie plugins/contactinbox/worker.php für zuverlässigen Versand jede Minute aus.'
+DESTINATIONS: Empfänger
+PASTE_THE_SHORTCODE_ON_ITS_OWN_LINE_VISITORS_SEE_THE_ALIAS_ONLY: 'Fügen Sie den Shortcode in eine eigene Zeile ein. Besucher sehen nur den Alias.'
+SEND_TEST: Test senden
+RECIPIENT: E-Mail-Adresse
+ADD_DESTINATION: Empfänger hinzufügen
+MESSAGES: Nachrichten
+PENDING_ONLY: Nur ausstehende
+SMTP_ACCEPTANCE_DOES_NOT_CONFIRM_INBOX_DELIVERY_ACCEPTED_MESSAGES_ARE_KEPT_FOR_30_DAYS: 'Die SMTP-Annahme bestätigt keine Zustellung ins Postfach. Angenommene Nachrichten werden 30 Tage aufbewahrt.'
+NO_MESSAGES_HERE: Keine Nachrichten vorhanden.
+ATTEMPTS: Versuche
+ACCEPTED_BY_SMTP: Vom SMTP-Server angenommen
+NEXT_ATTEMPT_FROM: Nächster Versuch ab
+DESTINATION_CHANGED_OR_REMOVED_AUTOMATIC_SENDING_IS_PAUSED: 'Empfänger geändert oder entfernt. Der automatische Versand ist angehalten.'
+RETRY_NOW: Jetzt erneut versuchen
+SENDING…: Wird gesendet …
+ON_HOLD: Angehalten
+CHECK_SMTP_SETTINGS: SMTP-Einstellungen prüfen
+PENDING: Ausstehend
+REMOVE_THIS_DESTINATION_ITS_FORMS_WILL_STOP_ACCEPTING_MESSAGES: 'Empfänger entfernen? Die zugehörigen Formulare nehmen dann keine Nachrichten mehr an.'
+PERMANENTLY_DELETE_THIS_MESSAGE_AND_CANCEL_ANY_PENDING_NOTIFICATION: 'Diese Nachricht endgültig löschen und ausstehende Benachrichtigungen abbrechen?'
+SEND_THIS_MESSAGE_TO_THE_NEW_RECIPIENT: 'Diese Nachricht an den neuen Empfänger senden?'
+CHECK_THE_ALIAS_AND_EMAIL_ADDRESS_THE_ENTRY_MAY_HAVE_CHANGED: 'Prüfen Sie Alias und E-Mail-Adresse. Der Eintrag wurde möglicherweise geändert.'
+NOTIFICATION_STILL_PENDING_OR_ALREADY_PROCESSED_CHECK_THE_MESSAGE_STATUS: 'Benachrichtigung noch ausstehend oder bereits verarbeitet. Prüfen Sie den Nachrichtenstatus.'
+TEST_FAILED_CHECK_SMTP_SETTINGS: 'Test fehlgeschlagen. Prüfen Sie die SMTP-Einstellungen.'
+ACCEPTED_BY_SMTP_CHECK_THE_DESTINATION_MAILBOX_FOR_THE_TEST: 'Vom SMTP-Server angenommen. Prüfen Sie das Zielpostfach auf die Testnachricht.'
+INBOX_UNAVAILABLE_CHECK_PDO_SQLITE_AND_STORAGE_PERMISSIONS: 'Postfach nicht verfügbar. Prüfen Sie PDO SQLite und die Schreibrechte.'
+COULD_NOT_CONFIRM_THE_RESULT_REFRESH_TO_CHECK_THE_INBOX: 'Keine Bestätigung erhalten. Aktualisieren Sie das Postfach.'

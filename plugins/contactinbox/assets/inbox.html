@@ -1,0 +1,80 @@
+<div class="ci" :aria-busy="busy">
+    <header class="ci-line">
+        <h1 class="text-3xl font-bold">{{ t('Contact inbox') }}</h1>
+        <button type="button" @click="load()" :disabled="busy">{{ t('Refresh') }}</button>
+    </header>
+    <p v-if="error" class="ci-notice ci-warning" role="alert">{{ error }}</p>
+    <p v-if="notice" class="ci-notice" role="status">{{ notice }}</p>
+    <template v-if="state">
+        <p v-if="!state.smtp" class="ci-notice ci-warning">
+            {{ t('Messages are saved locally. Set up SMTP with TLS in System → Email to send notifications.') }}
+        </p>
+        <p v-if="!state.worker || state.worker < now - 900" class="ci-notice">
+            {{ t('Retries depend on page visits. Schedule plugins/contactinbox/worker.php every minute for reliable delivery.') }}
+        </p>
+        <details class="ci-targets" :open="!Object.keys(state.destinations).length || !state.rows.length">
+            <summary>{{ t('Destinations') }} ({{ Object.keys(state.destinations).length }})</summary>
+            <div class="ci-body">
+                <p>{{ t('Paste the shortcode on its own line. Visitors see the alias only.') }}</p>
+                <div class="ci-target" v-for="(recipient, target) in state.destinations" :key="target">
+                    <div><code>[:contactinbox target="{{ target }}":]</code><br>{{ recipient }}</div>
+                    <div class="ci-actions">
+                        <button :disabled="busy" @click="act({ action: 'test', target, recipient })">{{ t('Send test') }}</button>
+                        <button :disabled="busy" @click="edit(target, recipient)">{{ t('Edit') }}</button>
+                        <button :disabled="busy" @click="remove(target, recipient)">{{ t('Remove') }}</button>
+                    </div>
+                </div>
+                <form class="ci-actions" @submit.prevent="act({ action: 'save', ...draft })">
+                    <label>{{ t('Alias') }}
+                        <input required name="target" placeholder="membership" pattern="[a-z][a-z0-9_\-]{0,39}"
+                            maxlength="40" v-model.trim="draft.target" :readonly="!!draft.previous" :disabled="busy">
+                    </label>
+                    <label>{{ t('Recipient') }}
+                        <input ref="address" required type="email" name="recipient" maxlength="254"
+                            placeholder="team@example.org" v-model.trim="draft.recipient" :disabled="busy">
+                    </label>
+                    <button class="ci-primary" :disabled="busy">{{ draft.previous ? t('Save') : t('Add destination') }}</button>
+                    <button type="button" v-if="draft.previous" :disabled="busy" @click="edit()">{{ t('Cancel') }}</button>
+                </form>
+            </div>
+        </details>
+        <div class="ci-line">
+            <h2 class="text-xl font-bold">{{ t('Messages') }}</h2>
+            <button type="button" :aria-pressed="pending" :disabled="busy" @click="load(1, !pending)">
+                {{ t('Pending only') }} ({{ state.pending }})
+            </button>
+        </div>
+        <p class="ci-muted">{{ t('SMTP acceptance does not confirm inbox delivery. Accepted messages are kept for 30 days.') }}</p>
+        <p v-if="!state.rows.length" class="ci-empty">{{ t('No messages here.') }}</p>
+        <details v-for="row in state.rows" :key="row.id" class="ci-row">
+            <summary>
+                <span class="ci-line">
+                    <strong>{{ row.name }}</strong>
+                    <span :class="row.accepted ? 'ci-ok' : 'ci-pending'">{{ delivery(row) }}</span>
+                </span>
+                <span class="ci-muted">{{ row.target }} · {{ date(row.created) }} · {{ row.id }}</span>
+            </summary>
+            <div class="ci-body">
+                <p>{{ row.email }} → {{ row.recipient }}</p>
+                <p class="ci-message">{{ row.message }}</p>
+                <p class="ci-muted">{{ t('Attempts') }}: {{ row.attempts }}
+                    <template v-if="row.accepted"> · {{ t('Accepted by SMTP') }}: {{ date(row.accepted) }}</template>
+                    <template v-else-if="!changed(row)"> · {{ t('Next attempt from') }}: {{ date(Math.max(row.due, row.locked_until)) }}</template>
+                </p>
+                <p v-if="!row.accepted && changed(row)" class="ci-notice ci-warning">
+                    {{ t('Destination changed or removed. Automatic sending is paused.') }}
+                </p>
+                <div class="ci-actions">
+                    <button class="ci-primary" v-if="!row.accepted && state.destinations[row.target]"
+                        :disabled="busy || row.locked_until > now" @click="retry(row)">{{ t('Retry now') }}</button>
+                    <button :disabled="busy || row.locked_until > now" @click="discard(row)">{{ t('Delete') }}</button>
+                </div>
+            </div>
+        </details>
+        <nav class="ci-line" v-if="state.pages > 1">
+            <button :disabled="busy || state.page === 1" @click="load(state.page - 1)">{{ t('Previous') }}</button>
+            {{ state.page }} / {{ state.pages }}
+            <button :disabled="busy || state.page === state.pages" @click="load(state.page + 1)">{{ t('Next') }}</button>
+        </nav>
+    </template>
+</div>

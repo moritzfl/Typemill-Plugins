@@ -54,6 +54,7 @@ docker compose -f "$COMPOSE_FILE" exec -T typemill sh -ec '
     node court-club.mjs
     node court-homepage.mjs
     node plugin-readmemd.mjs
+    node contactinbox.mjs
     node site-builder.mjs
     node designpanel-ux.mjs
     node site-authoring-ux.mjs

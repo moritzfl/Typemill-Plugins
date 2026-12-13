@@ -1,0 +1,271 @@
+/** Real Typemill, two private destinations and an authenticated, local TLS relay. */
+import assert from 'node:assert/strict'
+import { execFile, execFileSync } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer as tcpServer } from 'node:net'
+import { join } from 'node:path'
+import { createServer, createSecureContext, TLSSocket } from 'node:tls'
+import { promisify } from 'node:util'
+import puppeteer from 'puppeteer'
+
+const root = process.env.TM_ROOT || '/var/www/html'
+const base = process.env.TM_BASE_URL || 'http://127.0.0.1'
+const settings = join(root, 'settings/settings.yaml')
+const secrets = join(root, 'settings/secrets.yaml')
+assert(!process.env.TYPEMILL_CONTACTINBOX_DIR, 'Run in the disposable Typemill test container with the default data directory')
+const inbox = join(root, 'data/contactinbox')
+const fixture = join(root, 'content/98-contact-fixture.md')
+const meta = join(root, 'content/98-contact-fixture.yaml')
+const ca = '/usr/local/share/ca-certificates/contactinbox-fixture.crt'
+const username = 'inbox' + randomBytes(5).toString('hex')
+const user = join(root, `settings/users/${username}.yaml`)
+const password = randomBytes(16).toString('hex')
+const original = readFileSync(settings)
+const originalSecrets = existsSync(secrets) ? readFileSync(secrets) : null
+for (const path of [inbox, fixture, meta, user, ca]) assert(!existsSync(path), 'Fixture path already in use: ' + path)
+const temp = mkdtempSync('/var/www/tests/contact-fixture-')
+const php = (code, input) => execFileSync('php', ['-r', `require '${root}/system/vendor/autoload.php'; ${code}`], { input })
+const sql = query => php(`(new PDO('sqlite:${inbox}/.inbox.sqlite'))->exec(stream_get_contents(STDIN));`, query)
+const clear = () => {
+    for (const name of readdirSync(join(root, 'data/navigation'))) rmSync(join(root, 'data/navigation', name), { recursive: true, force: true })
+}
+const messages = [], errors = []
+let browser, server, startTls, reject = false
+
+// Keep the full SMTP envelope as well as DATA: checking To alone would miss
+// accidental extra recipients. Never talk to an external server.
+function relay(socket, greet = true) {
+    let buffer = '', body = null, auth = '', authorized = false
+    const envelope = []
+    const line = text => socket.write(text + '\r\n')
+    socket.setEncoding('utf8')
+    socket.on('error', () => {})
+    if (greet) line('220 localhost')
+    socket.on('data', chunk => {
+        buffer += chunk
+        while (buffer.includes('\r\n')) {
+            const text = buffer.slice(0, buffer.indexOf('\r\n'))
+            buffer = buffer.slice(text.length + 2)
+            if (body !== null) {
+                if (text !== '.') { body += text + '\r\n'; continue }
+                messages.push({ body, envelope, reject })
+                body = null
+                line(reject ? '451 Temporary failure for private@example.org' : '250 OK')
+            } else if (text.startsWith('EHLO ')) line('250-localhost\r\n250 AUTH LOGIN')
+            else if (text === 'AUTH LOGIN') { auth = 'user'; line('334 VXNlcm5hbWU6') }
+            else if (auth === 'user' && Buffer.from(text, 'base64').toString() === username) {
+                auth = 'password'; line('334 UGFzc3dvcmQ6')
+            } else if (auth === 'password' && Buffer.from(text, 'base64').toString() === password) {
+                auth = ''; authorized = true; line('235 OK')
+            } else if (text === 'QUIT') socket.end('221 Bye\r\n')
+            else if (!authorized) line('535 Authentication required')
+            else if (/^(MAIL FROM|RCPT TO):/.test(text)) { envelope.push(text); line('250 OK') }
+            else if (text === 'DATA') { body = ''; line('354 OK') }
+            else line('500 Unexpected command')
+        }
+    })
+}
+
+function configure(language, secure = 'ssl') {
+    const config = { language, theme: 'court', pageaccess: false, access: false, mailsmtp: true, mailhost: '127.0.0.1',
+        mailport: (secure === 'tls' ? startTls : server).address().port, mailsmtpsecure: secure, mailsmtpauth: true, mailusername: username,
+        mailfrom: 'site@example.org', mailfromname: 'Fixture' }
+    php(`use Symfony\\Component\\Yaml\\Yaml;
+        $s = array_replace(Yaml::parseFile('${settings}'), json_decode(stream_get_contents(STDIN), true));
+        $s['plugins']['contactinbox'] = ['active' => true];
+        file_put_contents('${settings}', Yaml::dump($s, 12, 4));`, JSON.stringify(config))
+}
+
+function observe(page) {
+    page.on('pageerror', error => errors.push(error.message))
+    page.on('console', message => {
+        const url = message.location().url
+        if (message.type() === 'error' && !/favicon|contactinbox\/submit/.test(url)) errors.push(`${url}: ${message.text()}`)
+    })
+    page.setDefaultTimeout(8000)
+}
+
+try {
+    execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', temp + '/key', '-out', temp + '/cert',
+        '-days', '1', '-subj', '/CN=localhost', '-addext', 'subjectAltName=IP:127.0.0.1'], { stdio: 'pipe' })
+    const tls = { key: readFileSync(temp + '/key'), cert: readFileSync(temp + '/cert') }
+    server = createServer(tls, relay)
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+    const hash = php('echo password_hash(stream_get_contents(STDIN), PASSWORD_DEFAULT);', password)
+    writeFileSync(user, `username: ${username}\nemail: fixture@example.org\nuserrole: administrator\npassword: ${hash}\n`)
+    writeFileSync(secrets, `mailpassword: '${password}'\n`)
+    configure('en')
+    writeFileSync(fixture, '# Contact\n\n[:contactinbox target="team":]\n\n[:contactinbox target="press":]\n\n[:contactinbox target="unknown":]\n')
+    writeFileSync(meta, 'meta:\n    title: Contact\n    hide: true\n    noindex: true\n')
+    clear()
+    browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'],
+        executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || '/usr/bin/chromium' })
+    const admin = await browser.newPage()
+    observe(admin)
+    await admin.goto(base + '/tm/login')
+    await admin.type('[name=username]', username)
+    await admin.type('[name=password]', password)
+    await Promise.all([admin.waitForNavigation(), admin.click('[type=submit]')])
+    assert(!admin.url().includes('/tm/login'))
+    const open = async () => {
+        await admin.goto(base + '/tm/contactinbox')
+        await admin.waitForSelector('.ci-targets')
+    }
+    const click = async selector => {
+        const done = admin.waitForResponse(res => res.url().includes('/contactinbox/state'))
+        await admin.click(selector)
+        await done
+        await admin.waitForSelector('.ci[aria-busy=false]')
+    }
+    await open()
+    for (const target of ['team', 'press']) {
+        await admin.$eval('.ci-targets', node => { node.open = true })
+        await admin.type('.ci [name=target]', target)
+        await admin.type('.ci [name=recipient]', `private-${target}@example.org`)
+        await click('.ci-targets .ci-primary')
+        assert.match(await admin.$eval('.ci-targets', node => node.textContent), new RegExp(`target="${target}"`))
+    }
+    await admin.$eval('.ci-targets', node => { node.open = true })
+    await click('.ci-target button')
+    assert.match(await admin.$eval('.ci [role=alert]', node => node.textContent), /Test failed/)
+    assert.equal(messages.length, 0, 'Untrusted certificate accepted')
+    copyFileSync(temp + '/cert', ca)
+    execFileSync('update-ca-certificates', [], { stdio: 'pipe' })
+    await click('.ci-target button')
+    assert.match(await admin.$eval('.ci [role=status]', node => node.textContent), /Accepted by SMTP/)
+    assert.equal(messages.length, 1)
+    console.log('ok: private destinations, TLS trust and authenticated test notification')
+
+    const visitor = await (await browser.createBrowserContext()).newPage()
+    observe(visitor)
+    await visitor.setViewport({ width: 360, height: 800 })
+    const visit = async () => {
+        const page = await visitor.goto(base + '/contact-fixture')
+        assert.match(page.headers()['cache-control'], /no-store/)
+        assert.doesNotMatch(await page.text(), /private-(team|press)@|site@example\.org/)
+        assert.equal((await visitor.$$('.ci-form')).length, 2)
+        assert(await visitor.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    }
+    await visit()
+    assert.equal((await fetch(base + '/api/v1/contactinbox/state')).status, 401)
+    const database = await fetch(base + '/data/contactinbox/.inbox.sqlite')
+    assert(!(await database.text()).includes('private-team@example.org'))
+    const text = 'Grüße!\n<img src=x onerror=alert(1)>'
+    const fill = async form => {
+        await (await form.$('[name=user_name]')).type('Ada Test')
+        await (await form.$('[name=user_email]')).type('visitor@example.org')
+        await (await form.$('textarea')).type(text)
+    }
+    const post = overrides => visitor.evaluate(async overrides => {
+        const form = document.querySelector('.ci-form')
+        const body = new URLSearchParams(new FormData(form))
+        for (const [key, value] of Object.entries(overrides)) body.set(key, value)
+        const res = await fetch(form.action, { method: 'POST', body, headers: { Accept: 'application/json' } })
+        return { status: res.status, ...await res.json() }
+    }, overrides)
+    const [team, press] = await visitor.$$('.ci-form')
+    await fill(team)
+    assert.equal((await post({ target: 'press' })).status, 403)
+    assert.equal((await post({ token: '' })).status, 403)
+    assert.equal((await post({ user_email: 'x@example.org\nBcc: other@example.org' })).status, 422)
+    sql("CREATE TRIGGER broken BEFORE INSERT ON messages BEGIN SELECT RAISE(FAIL, 'disk error'); END;")
+    await (await team.$('button')).click()
+    await visitor.waitForFunction(() => document.querySelector('.ci-form [role=status]').textContent.includes('Could not save'))
+    assert.equal(await team.$eval('textarea', node => node.value), text)
+    sql('DROP TRIGGER broken')
+    assert.equal(messages.length, 1)
+    reject = true
+    const saved = await post({ recipient: 'other@example.org' })
+    assert.match(saved.reference, /^[0-9a-f]{24}$/)
+    await (await team.$('button')).click()
+    await visitor.waitForFunction(id => document.querySelector('.ci-form [role=status]').textContent.includes(id), {}, saved.reference)
+    assert.equal(messages.length, 2, 'Retry after lost response delivered twice')
+    await open()
+    await admin.click('.ci-row summary')
+    assert.equal(await admin.$eval('.ci-message', node => node.textContent), text)
+    assert.equal(await admin.$('.ci-message img'), null)
+    assert.match(await admin.$eval('.ci-row', node => node.textContent), /Pending/)
+    assert.match(await admin.$eval('#systemNavigation', node => node.textContent), /1 pending/)
+    reject = false
+    sql('UPDATE messages SET due = 0')
+    const worker = await promisify(execFile)('php', [join(root, 'plugins/contactinbox/worker.php')])
+    assert.equal(worker.stdout + worker.stderr, '')
+    await open()
+    assert.match(await admin.$eval('.ci-row', node => node.textContent), /Accepted by SMTP/)
+    assert.equal(messages.length, 3)
+    assert.deepEqual(messages[2].envelope, ['MAIL FROM:<site@example.org>', 'RCPT TO:<private-team@example.org>'])
+    assert.match(messages[2].body, /Reply-To: visitor@example.org/)
+    assert.match(messages[2].body, new RegExp(`Message-ID: <contact\\.${saved.reference}@example.org>`))
+    assert(Buffer.from(messages[2].body.split('\r\n\r\n')[1], 'base64').toString().replaceAll('\r', '').includes(text))
+    console.log('ok: validation, storage failure, duplicate submit, relay rejection, administrator recovery and CLI retry')
+
+    await fill(press)
+    await (await press.$('button')).click()
+    await press.waitForSelector('fieldset', { hidden: true })
+    assert.deepEqual(messages.at(-1).envelope, ['MAIL FROM:<site@example.org>', 'RCPT TO:<private-press@example.org>'])
+    configure('de', '')
+    await visit()
+    const german = await visitor.$('.ci-form')
+    assert.equal(await german.$eval('button', node => node.textContent), 'Nachricht senden')
+    await fill(german)
+    const held = await post({})
+    assert.match(held.message, /gespeichert/)
+    assert.equal(messages.length, 4, 'Plaintext SMTP must never be attempted')
+    await admin.setViewport({ width: 390, height: 850 })
+    await open()
+    assert.equal(await admin.$eval('.ci h1', node => node.textContent), 'Kontaktpostfach')
+    assert(await admin.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    configure('de')
+    await admin.click('.ci-row summary')
+    await click('.ci-row .ci-primary')
+    assert.equal(messages.length, 5)
+    assert.match(await admin.$eval('.ci-row', node => node.textContent), /Vom SMTP-Server angenommen/)
+
+    startTls = tcpServer(socket => {
+        socket.write('220 localhost\r\n')
+        socket.once('data', hello => {
+            assert.match(hello.toString(), /^EHLO /)
+            socket.write('250-localhost\r\n250 STARTTLS\r\n')
+            socket.once('data', request => {
+                assert.equal(request.toString(), 'STARTTLS\r\n')
+                socket.write('220 Ready\r\n')
+                relay(new TLSSocket(socket, { isServer: true, secureContext: createSecureContext(tls) }), false)
+            })
+        })
+    })
+    await new Promise(resolve => startTls.listen(0, '127.0.0.1', resolve))
+    configure('en', 'tls')
+    await visitor.setJavaScriptEnabled(false)
+    await visit()
+    const native = await visitor.$('.ci-form')
+    await fill(native)
+    reject = true
+    const [receipt] = await Promise.all([visitor.waitForNavigation(), (await native.$('button')).click()])
+    assert.match(await receipt.text(), /Your message was saved\. Reference: [0-9a-f]{24}/)
+    assert.equal(messages.length, 6)
+    reject = false
+    sql('UPDATE messages SET due = 0 WHERE accepted IS NULL')
+    await visit()
+    assert.equal(messages.length, 7)
+    assert.equal(messages[5].body.match(/Message-ID:.+/)[0], messages[6].body.match(/Message-ID:.+/)[0])
+    console.log('ok: native form without JavaScript, STARTTLS, page-triggered retry with stable Message-ID')
+
+    writeFileSync(user, readFileSync(user, 'utf8').replace('userrole: administrator', 'userrole: manager'))
+    assert.equal(await admin.evaluate(async () => (await fetch('/api/v1/contactinbox/state', { headers: { 'X-Session-Auth': 'true' } })).status), 403)
+    assert.deepEqual(errors.filter(error => !/contactinbox\/state: .*403/.test(error)), [])
+    console.log('ok: alias routing, German, mobile, manual retry, administrator-only inbox')
+} finally {
+    await browser?.close()
+    server?.close()
+    startTls?.close()
+    writeFileSync(settings, original)
+    if (originalSecrets) writeFileSync(secrets, originalSecrets)
+    else rmSync(secrets, { force: true })
+    for (const path of [user, fixture, meta, inbox, temp]) rmSync(path, { recursive: true, force: true })
+    clear()
+    if (existsSync(ca)) {
+        rmSync(ca)
+        execFileSync('update-ca-certificates', ['--fresh'], { stdio: 'pipe' })
+    }
+}

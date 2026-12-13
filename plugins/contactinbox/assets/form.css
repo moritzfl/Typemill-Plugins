@@ -1,0 +1,19 @@
+.ci-form { margin-block: 1.5em; max-width: 38rem; overflow-wrap: anywhere; }
+.ci-form fieldset { display: grid; gap: 1em; border: 0; padding: 0; margin: 0; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.ci-form label { font-weight: 600; }
+.ci-form [hidden] { display: none !important; }
+.ci-form :is(input:not([type=hidden]), textarea) {
+    display: block; box-sizing: border-box; width: 100%; margin-top: .3em; padding: .6em .75em;
+    color: inherit; background: transparent; border: 1px solid currentColor; border-radius: .35em;
+    font: inherit; font-weight: 400; resize: vertical; line-height: 1.5;
+}
+.ci-form small { font-size: .9em; line-height: 1.5; }
+.ci-form button {
+    justify-self: start; font: inherit; font-weight: 600; padding: .65em 1.2em; cursor: pointer;
+    background: #115e59; border: 1px solid #5eead4; border-radius: .4em; color: white;
+}
+.ci-form button:hover { background: #134e4a; }
+.ci-form fieldset:disabled button { cursor: progress; }
+.ci-form :is(input,textarea,button):focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+.ci-form button:focus-visible { outline-color: #0d9488; }
+.ci-form [role=status]:not(:empty) { padding: .75em 1em; border-inline-start: .25em solid #0d9488; margin-top: 1em; }

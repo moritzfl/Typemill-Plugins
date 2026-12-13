@@ -28,7 +28,7 @@ npm run test:php
 #### Option B: locally, without Docker
 
 The test suite ships with a `StorageWrapper` stub so it can run without a Typemill checkout.
-You need PHP 8.2+ with the `zip` extension and Composer available locally.
+You need PHP 8.2+ with the `zip`, `mbstring` and `pdo_sqlite` extensions and Composer available locally.
 
 **First-time setup** (installs PHPUnit into `tests/php/vendor/`):
 
@@ -87,6 +87,13 @@ reading time. `court-club.mjs` scrolls wide tables by keyboard at 320–390 px.
 `rueckenwind-ux.mjs` tests both sidebar and top navigation. `theme-contrast.mjs`
 measures rendered Link Buttons and highlighted tokens. `plugin-readmemd.mjs`
 checks public labels and requests for optional script bundles.
+
+`contactinbox.mjs` exercises private destinations, administrator permissions,
+anonymous forms with and without JavaScript, failed writes, duplicate submissions
+and delivery recovery via cron, page visits and manual retry. It uses a local
+authenticated SMTP fixture with implicit TLS and STARTTLS, installs a temporary
+test CA in Docker, and restores settings and secrets afterwards. Run it in the
+disposable test container with no existing `data/contactinbox` directory.
 
 `site-builder.mjs` exercises native block creation, drafts and publishing,
 portable layouts, shared footers, public-JSON restrictions and private design

@@ -96,6 +96,17 @@ CSS with custom properties, so there is no build step.
 
 ## Plugins
 
+### `contactinbox` — Contact Inbox
+
+Saves contact form submissions in a private administrator inbox before sending
+SMTP notifications. Each form names a destination such as `membership` or
+`press` without publishing the mailbox address. Includes per-destination test
+mail, automatic retries, delivery status and English and German forms.
+
+→ See [`plugins/contactinbox/README.md`](plugins/contactinbox/README.md) for setup and the retry worker.
+
+---
+
 ### `syntax` — Syntax
 
 Highlights fenced code with [Shiki](https://shiki.style), including JSONC and languages loaded on demand from bundled
