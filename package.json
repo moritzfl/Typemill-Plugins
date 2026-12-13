@@ -4,6 +4,7 @@
   "license": "GPL-2.0",
   "type": "module",
   "scripts": {
+    "setup:frontend": "npm ci && npm ci --prefix plugins/syntax",
     "build": "npm run build:frontend",
     "build:frontend": "npm run build:rueckenwind && npm run build:syntax",
     "build:rueckenwind": "tailwindcss -i ./themes/rueckenwind/styles/tailwind.css -o ./themes/rueckenwind/css/theme.css --minify",

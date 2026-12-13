@@ -493,7 +493,7 @@
           focusedParent.focus();
         }
       });
-      // Chromium can blur the hidden desktop link before dispatching the
+      // Chromium can unfocus the hidden desktop link before dispatching the
       // breakpoint event. Remember focus until it moves somewhere else.
       var navHadFocus = false;
       document.addEventListener('focusin', function (e) {

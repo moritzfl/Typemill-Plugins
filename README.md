@@ -248,15 +248,25 @@ Markdown, syntax-highlighted text, or inline media (images, audio, video, PDF).
 
 ## Frontend Maintenance
 
-Frontend tooling is managed from the repository root.
+From a clean checkout, install the locked root and Syntax dependencies, then rebuild
+the tracked Rückenwind CSS, Syntax JavaScript and Oniguruma WASM:
 
 ```bash
-npm install
+npm run setup:frontend
+npm run build
+```
+
+Readme MD ships its own assets. To refresh those separately, run:
+
+```bash
+npm ci --prefix plugins/readmemd
+npm run build --prefix plugins/readmemd
 ```
 
 Useful commands:
 
 - `npm run build:rueckenwind` rebuilds `themes/rueckenwind/css/theme.css`
+- `npm run build:syntax` rebuilds the Syntax bundle and WASM
 - `npm run watch:rueckenwind` rebuilds the theme stylesheet on changes
 - `npm run update:mergely` refreshes `plugins/versions/js/mergely.min.js` from the installed npm package
 - `npm run sync:frontend` runs both the theme build and the Mergely sync
