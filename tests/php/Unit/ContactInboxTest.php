@@ -4,6 +4,7 @@ namespace Tests\Unit;
 
 use PDO;
 use PHPUnit\Framework\TestCase;
+use Plugins\contactinbox\Models\Form;
 use Plugins\contactinbox\Models\Inbox;
 use Plugins\contactinbox\Models\Submission;
 
@@ -62,6 +63,27 @@ final class ContactInboxTest extends TestCase
         ] as $invalid) {
             self::assertNull(Submission::fields($invalid + $input));
         }
+    }
+
+    public function testDestinationSchemaControlsRequiredFieldsConsentAndStoredLabels(): void
+    {
+        $form = ['nameMode' => 'hidden', 'subjectMode' => 'required', 'consent' => 'I agree',
+            'extra' => [['label' => 'Phone', 'type' => 'tel', 'required' => true]]] + Form::DEFAULTS;
+        self::assertTrue(Form::valid($form));
+        foreach (['javascript:alert(1)', '//elsewhere.test', "/\\elsewhere.test", "https://"] as $url) {
+            self::assertFalse(Form::valid(['policy' => $url] + $form));
+        }
+        $input = ['user_email' => 'me@example.org', 'user_subject' => 'Topic', 'user_message' => 'Question',
+            'user_extra_0' => '1234', 'user_consent' => 'yes'];
+        foreach (array_keys($input) as $key) {
+            self::assertNull(Submission::fields(array_diff_key($input, [$key => true]), $form));
+        }
+        self::assertNull(Submission::fields(['user_subject' => "Header\r\nBcc: other@example.org"] + $input, $form));
+        $data = Submission::fields($input, $form);
+        self::assertSame('I agree', $data['consent']);
+        self::assertSame([['label' => 'Phone', 'value' => '1234']], $data['extra']);
+        self::assertTrue($this->inbox->changeDestination('team', self::MAILBOX, self::MAILBOX, $form));
+        self::assertSame('expired', $this->receive('stale'));
     }
 
     public function testLostResponseIsIdempotentEvenAtRateLimitAndDeletionIsFinal(): void

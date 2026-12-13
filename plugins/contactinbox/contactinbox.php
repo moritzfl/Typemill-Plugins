@@ -2,6 +2,7 @@
 
 namespace Plugins\contactinbox;
 
+use Plugins\contactinbox\Models\Form;
 use Plugins\contactinbox\Models\Inbox;
 use Plugins\contactinbox\Models\Smtp;
 use Plugins\contactinbox\Models\Submission;
@@ -105,8 +106,11 @@ class contactinbox extends Plugin
         try {
             // Typemill can parse the same shortcode several times for one page.
             $this->formDestinations ??= (new Inbox(self::directory()))->destinations();
-            $recipient = $this->formDestinations[$target] ?? null;
-            if (!$recipient) { return; }
+            $destination = $this->formDestinations[$target] ?? null;
+            if (!$destination) { return; }
+            $form = $destination['form'];
+            // Bind the receipt to the exact form and notice the visitor saw.
+            $recipient = json_encode($destination, JSON_THROW_ON_ERROR);
             // Start a visitor session only where a form is actually rendered.
             Session::startSessionForSegments([''], $this->route, $this->urlinfo()['scheme']);
             if (session_status() !== PHP_SESSION_ACTIVE) { return; }
@@ -136,14 +140,15 @@ class contactinbox extends Plugin
             || $request->getHeaderLine('Sec-Fetch-Site') === 'cross-site') {
             return $this->receipt($request, $response, 'expired', 403);
         }
-        $fields = Submission::fields($input);
-        if (!$fields) { return $this->receipt($request, $response, 'invalid', 422); }
         try {
             $inbox = new Inbox(self::directory());
-            $recipient = $inbox->recipient($target) ?? '';
-            $id = Submission::reference($token, $key, $target, $recipient);
-            if (!$id || !$recipient) { return $this->receipt($request, $response, 'expired', 403); }
-            $result = $inbox->receive($id, $target, $recipient, $fields, $request->getServerParams()['REMOTE_ADDR'] ?? '');
+            $destination = $inbox->destination($target);
+            $id = Submission::reference($token, $key, $target, json_encode($destination, JSON_THROW_ON_ERROR));
+            if (!$id || !$destination) { return $this->receipt($request, $response, 'expired', 403); }
+            $fields = Submission::fields($input, $destination['form']);
+            if (!$fields) { return $this->receipt($request, $response, 'invalid', 422); }
+            $result = $inbox->receive($id, $target, $destination['recipient'], $fields,
+                $request->getServerParams()['REMOTE_ADDR'] ?? '', $destination['form']);
         } catch (\Throwable $e) {
             error_log('Contact Inbox: unable to save submission. Check SQLite and available disk space.');
             return $this->receipt($request, $response, 'unavailable', 503);
@@ -160,7 +165,7 @@ class contactinbox extends Plugin
             'received' => ['Your message was saved. Reference: ', 'Ihre Nachricht wurde gespeichert. Referenz: '],
             'expired' => ['This form has expired or was already used. Copy your text and reload the page.',
                 'Das Formular ist abgelaufen oder wurde bereits verwendet. Kopieren Sie Ihren Text und laden Sie die Seite neu.'],
-            'invalid' => ['Please check your name, email and message.', 'Bitte prüfen Sie Name, E-Mail-Adresse und Nachricht.'],
+            'invalid' => ['Please check all required fields and your email address.', 'Bitte prüfen Sie alle Pflichtfelder und Ihre E-Mail-Adresse.'],
             'limited' => ['Too many messages. Please try again in 10 minutes.',
                 'Zu viele Nachrichten. Bitte versuchen Sie es in 10 Minuten erneut.'],
             'unavailable' => ['Could not save your message. Please try again later.',
@@ -221,6 +226,11 @@ class contactinbox extends Plugin
         $recipient = $params['recipient'] ?? '';
         $previous = $params['previous'] ?? '';
         $id = $params['id'] ?? '';
+        $form = $params['form'] ?? Form::DEFAULTS;
+        $original = $params['original'] ?? null;
+        if (!is_array($form) || ($original !== null && !is_array($original)) || !Form::valid($form)) {
+            return $this->json($response, ['error' => 'form']);
+        }
         foreach ([$action, $target, $recipient, $previous, $id] as $value) {
             if (!is_string($value)) { return $this->json($response, ['error' => 'invalid'], 422); }
         }
@@ -233,8 +243,8 @@ class contactinbox extends Plugin
                 return $this->json($response, ['error' => $error]);
             }
             $ok = match ($action) {
-                'save' => $recipient !== '' && $inbox->changeDestination($target, $previous, $recipient),
-                'remove' => $inbox->changeDestination($target, $previous, ''),
+                'save' => $recipient !== '' && $inbox->changeDestination($target, $previous, $recipient, $form, $original),
+                'remove' => $inbox->changeDestination($target, $previous, '', Form::DEFAULTS, $original),
                 'delete' => $inbox->delete($id),
                 'retry' => $inbox->deliver($id, [new Smtp($this->getSettings()), 'send'], $recipient),
                 default => false,

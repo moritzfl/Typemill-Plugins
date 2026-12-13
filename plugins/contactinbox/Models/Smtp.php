@@ -56,7 +56,12 @@ final class Smtp
         if (isset($row['email'])) { $mail->addReplyTo($row['email']); }
         $mail->MessageID = '<contact.' . $row['id'] . '@' . $domain . '>';
         $mail->Subject = 'Contact [' . $row['target'] . '] ' . $row['id'];
-        $mail->Body = $row['name'] . "\n" . ($row['email'] ?? '') . "\n\n" . $row['message'];
+        $mail->Body = $row['name'] . "\n" . ($row['email'] ?? '') . "\n";
+        if (($row['subject'] ?? '') !== '') { $mail->Subject .= ' — ' . $row['subject']; }
+        foreach ($row['extra'] ?? [] as $field) {
+            $mail->Body .= $field['label'] . ': ' . $field['value'] . "\n";
+        }
+        $mail->Body .= "\n" . $row['message'];
         try {
             return $mail->send() ? null : 'smtp';
         } catch (\PHPMailer\PHPMailer\Exception $e) {

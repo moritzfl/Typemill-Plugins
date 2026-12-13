@@ -16,15 +16,16 @@
             <summary>{{ t('Destinations') }} ({{ Object.keys(state.destinations).length }})</summary>
             <div class="ci-body">
                 <p>{{ t('Paste the shortcode on its own line. Visitors see the alias only.') }}</p>
-                <div class="ci-target" v-for="(recipient, target) in state.destinations" :key="target">
+                <div class="ci-target" v-for="({recipient, form}, target) in state.destinations" :key="target">
                     <div><code>[:contactinbox target="{{ target }}":]</code><br>{{ recipient }}</div>
                     <div class="ci-actions">
                         <button :disabled="busy" @click="act({ action: 'test', target, recipient })">{{ t('Send test') }}</button>
-                        <button :disabled="busy" @click="edit(target, recipient)">{{ t('Edit') }}</button>
-                        <button :disabled="busy" @click="remove(target, recipient)">{{ t('Remove') }}</button>
+                        <button :disabled="busy" @click="edit(target, recipient, form)">{{ t('Edit') }}</button>
+                        <button :disabled="busy" @click="remove(target, recipient, form)">{{ t('Remove') }}</button>
                     </div>
                 </div>
-                <form class="ci-actions" @submit.prevent="act({ action: 'save', ...draft })">
+                <form v-if="draft" @submit.prevent="act({ action: 'save', ...draft })">
+                    <div class="ci-actions">
                     <label>{{ t('Alias') }}
                         <input required name="target" placeholder="membership" pattern="[a-z][a-z0-9_\-]{0,39}"
                             maxlength="40" v-model.trim="draft.target" :readonly="!!draft.previous" :disabled="busy">
@@ -33,8 +34,44 @@
                         <input ref="address" required type="email" name="recipient" maxlength="254"
                             placeholder="team@example.org" v-model.trim="draft.recipient" :disabled="busy">
                     </label>
-                    <button class="ci-primary" :disabled="busy">{{ draft.previous ? t('Save') : t('Add destination') }}</button>
-                    <button type="button" v-if="draft.previous" :disabled="busy" @click="edit()">{{ t('Cancel') }}</button>
+                    </div>
+                    <details class="ci-options" :key="draft.previous">
+                        <summary>{{ t('Form fields and privacy') }}</summary>
+                        <fieldset :disabled="busy">
+                            <p class="ci-muted">{{ t('Leave labels blank to use the site language. Email and message are required.') }}</p>
+                            <div class="ci-actions" v-for="(label, field) in labels" :key="field">
+                                <label>{{ t(label) }}<input :name="field" maxlength="80" v-model.trim="draft.form[field]"></label>
+                                <label v-if="['name','subject'].includes(field)">{{ t('Visibility') }}
+                                    <select :name="field + 'Mode'" v-model="draft.form[field + 'Mode']">
+                                        <option value="hidden">{{ t('Hidden') }}</option>
+                                        <option value="optional">{{ t('Optional') }}</option>
+                                        <option value="required">{{ t('Required') }}</option>
+                                    </select>
+                                </label>
+                            </div>
+                            <div v-for="(item, index) in draft.form.extra" :key="index" class="ci-actions">
+                                <label>{{ t('Field label') }}<input name="extraLabel" v-model.trim="item.label" required maxlength="80"></label>
+                                <label>{{ t('Type') }}
+                                    <select v-model="item.type">
+                                        <option value="text">{{ t('Text') }}</option>
+                                        <option value="tel">{{ t('Phone') }}</option>
+                                        <option value="textarea">{{ t('Long text') }}</option>
+                                    </select>
+                                </label>
+                                <label class="ci-check"><input name="extraRequired" type="checkbox" v-model="item.required">{{ t('Required') }}</label>
+                                <button type="button" @click="draft.form.extra.splice(index, 1)">{{ t('Remove') }}</button>
+                            </div>
+                            <button type="button" class="ci-add" :disabled="draft.form.extra.length >= 6"
+                                @click="draft.form.extra.push({label:'', type:'text', required:false})">{{ t('Add field') }}</button>
+                            <label>{{ t('Privacy notice') }}<textarea name="notice" rows="3" maxlength="1500" v-model.trim="draft.form.notice"></textarea></label>
+                            <label>{{ t('Privacy policy link') }}<input name="policy" maxlength="512" placeholder="/privacy" v-model.trim="draft.form.policy"></label>
+                            <label>{{ t('Required checkbox text (leave blank to omit)') }}<input name="consent" maxlength="300" v-model.trim="draft.form.consent"></label>
+                        </fieldset>
+                    </details>
+                    <div class="ci-actions">
+                        <button class="ci-primary" :disabled="busy">{{ draft.previous ? t('Save') : t('Add destination') }}</button>
+                        <button type="button" v-if="draft.previous" :disabled="busy" @click="edit()">{{ t('Cancel') }}</button>
+                    </div>
                 </form>
             </div>
         </details>
@@ -49,7 +86,7 @@
         <details v-for="row in state.rows" :key="row.id" class="ci-row">
             <summary>
                 <span class="ci-line">
-                    <strong>{{ row.unreadable ? t('Cannot decrypt message') : row.name }}</strong>
+                    <strong>{{ row.unreadable ? t('Cannot decrypt message') : row.name || row.email }}</strong>
                     <span :class="row.accepted ? 'ci-ok' : 'ci-pending'">{{ delivery(row) }}</span>
                 </span>
                 <span class="ci-muted">{{ row.target }} · {{ date(row.created) }} · {{ row.id }}</span>
@@ -57,7 +94,10 @@
             <div class="ci-body">
                 <p v-if="row.unreadable" role="alert">{{ t('Check the inbox backup. This message failed authentication.') }}</p>
                 <p v-else>{{ row.email }} → {{ row.recipient }}</p>
+                <strong v-if="row.subject">{{ row.subject }}</strong>
+                <p v-for="field in row.extra" class="ci-extra"><strong>{{ field.label }}:</strong> {{ field.value }}</p>
                 <p class="ci-message">{{ row.message }}</p>
+                <p class="ci-muted" v-if="row.consent">{{ t('Confirmed') }}: {{ row.consent }} {{ row.policy }}</p>
                 <p class="ci-muted">{{ t('Attempts') }}: {{ row.attempts }}
                     <template v-if="row.accepted"> · {{ t('Accepted by SMTP') }}: {{ date(row.accepted) }}</template>
                     <template v-else-if="!changed(row)"> · {{ t('Next attempt from') }}: {{ date(Math.max(row.due, row.locked_until)) }}</template>

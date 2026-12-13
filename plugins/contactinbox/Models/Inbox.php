@@ -100,44 +100,60 @@ final class Inbox
 
     public function destinations(): array
     {
-        $addresses = [];
+        $destinations = [];
         foreach ($this->query('SELECT * FROM destinations ORDER BY target') as $row) {
-            $addresses[$row['target']] = $this->vault->open('destination:' . $row['target'], $row['payload'])['recipient'];
+            $destinations[$row['target']] = $this->decodeDestination($row['target'], $row['payload']);
         }
-        return $addresses;
+        return $destinations;
+    }
+
+    private function decodeDestination(string $target, string $payload): array
+    {
+        $data = $this->vault->open('destination:' . $target, $payload);
+        $data['form'] = ($data['form'] ?? []) + Form::DEFAULTS;
+        return $data;
+    }
+
+    public function destination(string $target): ?array
+    {
+        $payload = $this->query('SELECT payload FROM destinations WHERE target = ?', [$target])->fetchColumn();
+        return $payload ? $this->decodeDestination($target, $payload) : null;
     }
 
     public function recipient(string $target): ?string
     {
-        $payload = $this->query('SELECT payload FROM destinations WHERE target = ?', [$target])->fetchColumn();
-        return $payload ? $this->vault->open('destination:' . $target, $payload)['recipient'] : null;
+        return $this->destination($target)['recipient'] ?? null;
     }
 
-    private function storeDestination(string $target, string $recipient): void
+    private function storeDestination(string $target, string $recipient, array $form = Form::DEFAULTS): void
     {
         $this->query('INSERT OR REPLACE INTO destinations VALUES (?, ?)',
-            [$target, $this->vault->seal('destination:' . $target, ['recipient' => $recipient])]);
+            [$target, $this->vault->seal('destination:' . $target, ['recipient' => $recipient, 'form' => $form])]);
     }
 
-    public function changeDestination(string $target, string $previous, string $recipient): bool
+    public function changeDestination(string $target, string $previous, string $recipient,
+        array $form = Form::DEFAULTS, ?array $previousForm = null): bool
     {
-        if (!Submission::validTarget($target) || ($recipient !== '' && !Submission::validAddress($recipient))) {
+        if (!Submission::validTarget($target) || ($recipient !== '' && !Submission::validAddress($recipient)) || !Form::valid($form)) {
             return false;
         }
-        return $this->transaction(function () use ($target, $previous, $recipient) {
-            if (($this->recipient($target) ?? '') !== $previous) { return false; }
+        return $this->transaction(function () use ($target, $previous, $recipient, $form, $previousForm) {
+            $current = $this->destination($target);
+            if (($current['recipient'] ?? '') !== $previous || ($previousForm !== null && $current['form'] !== $previousForm)) {
+                return false;
+            }
             if ($recipient === '') {
                 return $this->query('DELETE FROM destinations WHERE target = ?', [$target])->rowCount() === 1;
             }
-            $this->storeDestination($target, $recipient);
+            $this->storeDestination($target, $recipient, $form);
             return true;
         });
     }
 
-    public function receive(string $id, string $target, string $recipient, array $fields, string $ip): string
+    public function receive(string $id, string $target, string $recipient, array $fields, string $ip, array $form = Form::DEFAULTS): string
     {
-        return $this->transaction(function () use ($id, $target, $recipient, $fields, $ip) {
-            if ($this->recipient($target) !== $recipient) { return 'expired'; }
+        return $this->transaction(function () use ($id, $target, $recipient, $fields, $ip, $form) {
+            if ($this->destination($target) !== ['recipient' => $recipient, 'form' => $form]) { return 'expired'; }
             $previous = $this->query('SELECT target, payload FROM messages WHERE id = ?', [$id])->fetch();
             $data = ['recipient' => $recipient] + $fields;
             if ($previous) {
@@ -195,7 +211,8 @@ final class Inbox
         }
         unset($row);
         return ['rows' => $rows, 'page' => $page, 'pages' => $pages, 'pending' => $this->pending(),
-            'destinations' => (object) $this->destinations(), 'worker' => $this->query('SELECT worker FROM meta')->fetchColumn()];
+            'destinations' => (object) $this->destinations(), 'defaults' => Form::DEFAULTS,
+            'worker' => $this->query('SELECT worker FROM meta')->fetchColumn()];
     }
 
     public function delete(string $id): bool

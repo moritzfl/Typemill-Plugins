@@ -2,13 +2,13 @@ const app = Vue.createApp({
     template: contactTemplate,
     data: () => ({
         state: null, pending: false, error: '', notice: '', busy: false, now: 0,
-        draft: { target: '', recipient: '', previous: '' },
+        draft: null, labels: { name: 'Name', email: 'Email', subject: 'Subject', message: 'Message', button: 'Submit button' },
     }),
     mounted() { this.load(); },
     methods: {
         t(text) { return this.$filters.translate(text); },
         date(seconds) { return new Date(seconds * 1000).toLocaleString(); },
-        changed(row) { return this.state.destinations[row.target] !== row.recipient; },
+        changed(row) { return this.state.destinations[row.target]?.recipient !== row.recipient; },
         delivery(row) {
             if (row.accepted) return this.t('Accepted by SMTP');
             if (row.locked_until > this.now) return this.t('Sending…');
@@ -17,13 +17,14 @@ const app = Vue.createApp({
             if (row.error?.startsWith('smtp')) return this.t('Pending') + ' · ' + row.error.toUpperCase();
             return this.t('Pending');
         },
-        edit(target = '', recipient = '') {
-            this.draft = { target, recipient, previous: recipient };
+        edit(target = '', recipient = '', original = null) {
+            this.draft = { target, recipient, previous: recipient, original,
+                form: structuredClone(Vue.toRaw(original || this.state.defaults)) };
             if (target) this.$refs.address.focus();
         },
-        remove(target, previous) {
+        remove(target, previous, original) {
             if (confirm(this.t('Remove this destination? Its forms will stop accepting messages.') + '\n' + target)) {
-                this.act({ action: 'remove', target, previous });
+                this.act({ action: 'remove', target, previous, original });
             }
         },
         discard(row) {
@@ -32,7 +33,7 @@ const app = Vue.createApp({
             }
         },
         retry(row) {
-            const recipient = this.state.destinations[row.target];
+            const recipient = this.state.destinations[row.target].recipient;
             if (this.changed(row) && !confirm(this.t('Send this message to the new recipient?') + '\n' + recipient)) return;
             this.act({ action: 'retry', id: row.id, recipient });
         },
@@ -43,6 +44,7 @@ const app = Vue.createApp({
                 if (action) {
                     const { data } = await tmaxios.post('/api/v1/contactinbox/action', action, { timeout: 30000 });
                     if (data.error === 'conflict') this.error = this.t('Check the alias and email address. The entry may have changed.');
+                    else if (data.error === 'form') this.error = this.t('Check the form settings. Privacy links must start with / or https://');
                     else if (data.error === 'retry') this.error = this.t('Notification still pending or already processed. Check the message status.');
                     else if (data.error) this.error = this.t('Test failed. Check SMTP settings.') + ' (' + data.error + ')';
                     else if (action.action === 'test') this.notice = this.t('Accepted by SMTP. Check the destination mailbox for the test.');
@@ -51,6 +53,7 @@ const app = Vue.createApp({
                 this.state = (await tmaxios.get('/api/v1/contactinbox/state', {
                     params: { page, pending: Number(pending) }, timeout: 15000,
                 })).data;
+                if (!this.draft) this.edit();
                 this.pending = pending;
                 this.now = Math.floor(Date.now() / 1000);
             } catch (error) {

@@ -39,6 +39,19 @@ and an administrator can still read and answer the message.
    The visitor's address is unverified and is used only for Reply-To and message
    content, never as the sender or a notification destination.
 
+## Customize a form
+
+Open **Destinations → Edit → Form fields and privacy** for each alias. Email
+and message are always required. Set name and subject to hidden, optional or
+required, change the labels and submit button, and add up to six short text,
+phone or long text fields. Blank labels use the English or German defaults.
+Custom answers appear in both the notification and the encrypted inbox.
+
+Enter a plain-text notice and an optional link beginning with `/` or `https://`.
+Adding checkbox text requires visitors to confirm it. The original wording and
+link are saved with the message. Changes invalidate previously opened forms so
+the visitor can review the new requirements before submitting.
+
 ## Reliable retries
 
 The first attempt runs at the end of the submission request. After a failure,

@@ -30,3 +30,12 @@
 .ci-ok { color: var(--accent); }
 .ci-warning, .ci-pending { color: var(--warn); border-color: var(--warn); }
 .ci-empty { text-align: center; padding: 2rem; background: var(--surface); }
+.ci-options { margin-top: 1rem; border: 1px solid var(--line); }
+.ci-options fieldset { padding: 1rem; min-width: 0; }
+.ci-options :is(select, textarea) { display: block; width: 100%; min-height: 44px; margin-top: .25rem; padding: .5rem; border: 1px solid var(--line); background: transparent; }
+.ci-options option { color: CanvasText; background: Canvas; }
+.ci-options fieldset > label { display: block; margin-top: 1rem; }
+.ci-options .ci-check { display: flex; gap: .5rem; align-items: center; min-height: 44px; flex: 0 1 auto; }
+.ci-check input { width: 1.15rem; min-height: 0; height: 1.15rem; margin: 0; }
+.ci-add { margin-top: 1rem; }
+.ci-extra { white-space: pre-wrap; margin-top: .5rem; }

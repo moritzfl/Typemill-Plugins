@@ -33,20 +33,43 @@ final class Submission
         return $age >= 0 && $age <= 7200 && hash_equals($signature, $parts[3]) ? $parts[1] : null;
     }
 
-    public static function fields(array $input): ?array
+    public static function fields(array $input, array $form = Form::DEFAULTS): ?array
     {
         if (($input['website'] ?? '') !== '') { return null; }
-        $fields = [];
-        foreach (['name' => 120, 'email' => 254, 'message' => 5000] as $name => $limit) {
-            $raw = $input['user_' . $name] ?? null;
-            if (!is_string($raw) || strlen($raw) > 4 * $limit || !mb_check_encoding($raw, 'UTF-8')
-                || preg_match($name === 'message' ? '/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/' : '/[\x00-\x1f\x7f]/', $raw)) {
-                return null;
+        $fields = ['name' => ''];
+        foreach (['name' => 120, 'email' => 254, 'subject' => 150, 'message' => 5000] as $name => $limit) {
+            $mode = $form[$name . 'Mode'] ?? 'required';
+            $raw = $input['user_' . $name] ?? '';
+            if ($mode === 'hidden') {
+                if ($raw !== '') { return null; }
+                continue;
             }
-            $value = trim(str_replace(["\r\n", "\r"], "\n", $raw));
-            if (!preg_match('/\S/u', $value) || mb_strlen($value, 'UTF-8') > $limit) { return null; }
+            $value = self::text($raw, $limit, $mode === 'required', $name === 'message');
+            if ($value === null) { return null; }
             $fields[$name] = $value;
         }
+        foreach ($form['extra'] as $index => $item) {
+            $multi = $item['type'] === 'textarea';
+            $value = self::text($input['user_extra_' . $index] ?? '', $multi ? 1500 : 254, $item['required'], $multi);
+            if ($value === null) { return null; }
+            if ($value !== '') { $fields['extra'][] = ['label' => $item['label'], 'value' => $value]; }
+        }
+        if ($form['consent'] !== '') {
+            if (($input['user_consent'] ?? '') !== 'yes') { return null; }
+            $fields['consent'] = $form['consent'];
+            $fields['policy'] = $form['policy'];
+        }
         return self::validAddress($fields['email']) ? $fields : null;
+    }
+
+    private static function text(mixed $raw, int $limit, bool $required, bool $multi): ?string
+    {
+        if (!is_string($raw) || strlen($raw) > 4 * $limit || !mb_check_encoding($raw, 'UTF-8')
+            || preg_match($multi ? '/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/' : '/[\x00-\x1f\x7f]/', $raw)) {
+            return null;
+        }
+        $value = trim(str_replace(["\r\n", "\r"], "\n", $raw));
+        if (($required && !preg_match('/\S/u', $value)) || mb_strlen($value, 'UTF-8') > $limit) { return null; }
+        return $value;
     }
 }
