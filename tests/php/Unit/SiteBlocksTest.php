@@ -42,6 +42,19 @@ class SiteBlocksTest extends TestCase
         Block::normalize(['version' => 2, 'type' => 'cta']);
     }
 
+    public function testCollectionOrdersManualIsoAndTimestampDatesTogether(): void
+    {
+        $collection = new Collection(['access' => true], []);
+        $pages = [];
+        foreach (['/a' => ['modified' => '2026-01-02'], '/b' => ['modified' => '2026-11-25'],
+                  '/c' => ['manualdate' => '2025-01-01', 'modified' => '2026-12-01'],
+                  '/d' => ['modified' => strtotime('2026-06-01')]] as $url => $meta) {
+            $pages[$url] = ['item' => (object) ['name' => $url], 'meta' => $meta];
+        }
+        (new \ReflectionProperty(Collection::class, 'pages'))->setValue($collection, $pages);
+        self::assertSame(['/b', '/d', '/a', '/c'], array_column($collection->select('/', '', 10), 'url'));
+    }
+
     public function testCollectionsExcludeHiddenRestrictedAndReferencedContent(): void
     {
         self::assertTrue(Collection::isPublic(['title' => 'Public']));

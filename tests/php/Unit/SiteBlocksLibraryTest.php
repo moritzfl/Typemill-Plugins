@@ -85,6 +85,40 @@ final class SiteBlocksLibraryTest extends TestCase
         $restored->import('', $bundle);
     }
 
+    public function testPlacementFailureRollsBackImportedBlocksAndAllowsRetry(): void
+    {
+        $row = $this->library->save('', '', '', 'Footer', 'Hello');
+        $this->library->action($row['id'], '', $row['revision'], 'publish');
+        $this->library->place('', $row['id'], '');
+        $bundle = $this->library->export('');
+        $target = new Library($this->root . '/target', $this->root . '/content');
+        $existing = $target->save('', '', '', 'Already here', 'Preserve me');
+        file_put_contents($this->root . '/target/placements', 'blocked');
+        try {
+            $target->import('', $bundle);
+            self::fail('Expected storage failure');
+        } catch (RuntimeException $error) {
+            self::assertSame('SB_STORAGE_ERROR', $error->getMessage());
+        }
+        self::assertSame([$existing], $target->all(''));
+        unlink($this->root . '/target/placements');
+        self::assertSame(1, $target->import('', $bundle));
+        self::assertSame($row['id'], $target->placement('')['footer']);
+    }
+
+    public function testUsageGroupsAllReferencesOncePerPageWithinProject(): void
+    {
+        $a = $this->library->save('', '', '', 'One', 'A')['id'];
+        $b = $this->library->save('', '', '', 'Two', 'B')['id'];
+        $text = "[:siteblock-ref id=\"$a\" :] [:siteblock-ref id=\"$a\" :] [:siteblock-ref id='$b' :]";
+        file_put_contents($this->root . '/content/01-both.md', $text);
+        mkdir($this->root . '/content/_de');
+        file_put_contents($this->root . '/content/_de/index.md', $text);
+        $map = $this->library->usageById('');
+        self::assertSame([['kind' => 'published', 'path' => '/both']], $map[$a]);
+        self::assertSame($map[$a], $map[$b]);
+    }
+
     public function testNestedReferencesAreRejected(): void
     {
         $this->expectExceptionMessage('SB_NO_NESTING');

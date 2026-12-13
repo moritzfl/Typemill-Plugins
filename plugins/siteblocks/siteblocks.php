@@ -222,7 +222,8 @@ class siteblocks extends Plugin
     {
         return $this->api($request, $response, function ($params, $scope) use ($request) {
             $library = $this->library(); $rows = $library->all($scope);
-            foreach ($rows as &$row) { $row['usage'] = $library->usage($row['id'], $scope); }
+            $usage = $rows ? $library->usageById($scope) : [];
+            foreach ($rows as &$row) { $row['usage'] = $usage[$row['id']] ?? []; }
             return ['blocks' => $rows, 'placement' => $library->placement($scope), 'scopes' => $this->scopes(),
                 'permissions' => ['update' => $this->allowed($request, 'update'), 'publish' => $this->allowed($request, 'publish'), 'delete' => $this->allowed($request, 'delete')],
                 'footerSupported' => in_array($this->getSettings()['theme'], ['atelier', 'court', 'legible', 'lucid', 'medium', 'prism', 'rueckenwind'], true)];

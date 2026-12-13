@@ -115,8 +115,14 @@ final class Library
     /** Derived from actual page sources, including native JSON-array drafts. */
     public function usage(string $id, string $scope): array
     {
+        return $this->usageById($scope)[$id] ?? [];
+    }
+
+    public function usageById(string $scope): array
+    {
         $uses = [];
-        if ($this->placement($scope)['footer'] === $id) { $uses[] = ['kind' => 'footer', 'path' => $scope ?: '/']; }
+        $footer = $this->placement($scope)['footer'];
+        if ($footer !== '') { $uses[$footer][] = ['kind' => 'footer', 'path' => $scope ?: '/']; }
         if (!is_dir($this->contentRoot)) { return $uses; }
         $iterator = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($this->contentRoot, \FilesystemIterator::SKIP_DOTS));
         foreach ($iterator as $file) {
@@ -125,13 +131,15 @@ final class Library
             $project = str_starts_with($relative, '_') ? '/' . explode('/', substr($relative, 1))[0] : '';
             if ($project !== $scope) { continue; }
             $text = file_get_contents($file->getPathname());
+            if ($text === false) { throw new RuntimeException('SB_STORAGE_ERROR'); }
             $draft = $file->getExtension() === 'txt' ? json_decode($text, true) : null;
             if (is_array($draft)) { $text = implode("\n\n", array_filter($draft, 'is_string')); }
-            if (!preg_match('/\[:siteblock-ref\s+[^\]\r\n]*\bid\s*=\s*["\x27]?' . preg_quote($id, '/') . '(?=["\x27\s:])/', $text)) { continue; }
+            if (!preg_match_all('/\[:\s*siteblock-ref\s+[^\]\r\n]*\bid\s*=\s*["\x27]?(sb_[a-f0-9]{24})(?=["\x27\s:])/', $text, $matches)) { continue; }
             $path = preg_replace('/\.(md|txt)$/', '', $relative);
             $parts = array_map(fn ($part) => preg_replace('/^(?:[0-9]+-|_)/', '', $part), explode('/', $path));
             if (end($parts) === 'index') { array_pop($parts); }
-            $uses[] = ['kind' => $file->getExtension() === 'md' ? 'published' : 'draft', 'path' => '/' . implode('/', $parts)];
+            $use = ['kind' => $file->getExtension() === 'md' ? 'published' : 'draft', 'path' => '/' . implode('/', $parts)];
+            foreach (array_unique($matches[1]) as $id) { $uses[$id][] = $use; }
         }
         return $uses;
     }
@@ -175,8 +183,21 @@ final class Library
                 if (!$match || $match[0]['published'] === null) { throw new InvalidArgumentException('SB_BAD_IMPORT'); }
             }
             if ($footer !== '' && $this->placement($scope)['footer'] !== '') { throw new RuntimeException('SB_IMPORT_EXISTS', 409); }
-            foreach ($rows as $row) { $this->writeRow($row); }
-            if ($footer !== '') { $this->write('placements/' . hash('sha256', $scope) . '.yaml', ['scope' => $scope, 'footer' => $footer, 'revision' => bin2hex(random_bytes(12))]); }
+            // All IDs were checked absent under this lock. Placement is the last
+            // atomic write, so only newly created blocks need undoing on failure.
+            $created = [];
+            try {
+                foreach ($rows as $row) {
+                    $this->writeRow($row);
+                    $created[] = $this->root . '/blocks/' . $row['id'] . '.yaml';
+                }
+                if ($footer !== '') {
+                    $this->write('placements/' . hash('sha256', $scope) . '.yaml', ['scope' => $scope, 'footer' => $footer, 'revision' => bin2hex(random_bytes(12))]);
+                }
+            } catch (\Throwable $error) {
+                foreach ($created as $file) { unlink($file); }
+                throw $error;
+            }
             return count($rows);
         });
     }
@@ -205,10 +226,11 @@ final class Library
     private function write(string $path, array $value): void
     {
         $file = $this->root . '/' . $path;
-        if (!is_dir(dirname($file)) && !mkdir(dirname($file), 0775, true) && !is_dir(dirname($file))) { throw new RuntimeException('SB_STORAGE_ERROR'); }
+        if (!is_dir(dirname($file)) && !@mkdir(dirname($file), 0775, true) && !is_dir(dirname($file))) { throw new RuntimeException('SB_STORAGE_ERROR'); }
         $tmp = tempnam(dirname($file), '.write-');
         try {
-            if ($tmp === false || file_put_contents($tmp, Yaml::dump($value, 12, 2, Yaml::DUMP_MULTI_LINE_LITERAL_BLOCK)) === false || !rename($tmp, $file)) { throw new RuntimeException('SB_STORAGE_ERROR'); }
+            $yaml = Yaml::dump($value, 12, 2, Yaml::DUMP_MULTI_LINE_LITERAL_BLOCK);
+            if ($tmp === false || file_put_contents($tmp, $yaml) !== strlen($yaml) || !rename($tmp, $file)) { throw new RuntimeException('SB_STORAGE_ERROR'); }
         } finally { if ($tmp && is_file($tmp)) { unlink($tmp); } }
     }
 

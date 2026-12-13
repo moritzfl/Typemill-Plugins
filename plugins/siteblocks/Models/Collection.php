@@ -53,6 +53,13 @@ final class Collection
         return $this->pages['/' . trim($url, '/')] ?? null;
     }
 
+    private static function timestamp($value): ?int
+    {
+        if (is_int($value) || (is_string($value) && ctype_digit($value))) { return (int) $value; }
+        $time = is_string($value) && trim($value) !== '' ? strtotime($value) : false;
+        return $time === false ? null : $time;
+    }
+
     public function select(string $folder, string $tag, int $limit): array
     {
         $prefix = '/' . trim($folder, '/');
@@ -68,7 +75,7 @@ final class Collection
                 'src' => $meta['heroimage'] ?? '',
                 'alt' => $meta['heroimagealt'] ?? '',
                 'url' => $url,
-                'date' => strtotime((string) ($meta['manualdate'] ?? '')) ?: (int) ($meta['modified'] ?? 0),
+                'date' => self::timestamp($meta['manualdate'] ?? null) ?? self::timestamp($meta['modified'] ?? null) ?? 0,
             ];
         }
         usort($rows, fn ($a, $b) => $b['date'] <=> $a['date'] ?: strcmp($a['url'], $b['url']));
