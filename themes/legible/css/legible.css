@@ -1098,6 +1098,9 @@ main {
         left: var(--lg-gutter);
         right: var(--lg-gutter);
         bottom: var(--lg-gutter);
+        /* Keep the opener reachable above the sheet, including in landscape. */
+        max-height: min(calc(100dvh - 2 * var(--lg-gutter)),
+            max(9rem, calc(100dvh - var(--lg-gutter) - var(--lg-reader-top, 0px))));
         width: auto;
     }
 }

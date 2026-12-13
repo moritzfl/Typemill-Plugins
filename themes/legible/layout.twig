@@ -317,7 +317,8 @@
 
       function store(name, value) {
         try {
-          localStorage.setItem('legible:' + name, value);
+          if (value === null) localStorage.removeItem('legible:' + name);
+          else localStorage.setItem('legible:' + name, value);
         } catch (e) {
           /* Storage may be unavailable; the change still applies to this page. */
         }
@@ -336,8 +337,6 @@
             root.setAttribute('data-code-tokens', value === 'dark' ? 'dark' : 'light');
           }
         }
-        store(name, value);
-
         var group = reader.querySelector('[data-reader-group="' + name + '"]');
         if (group) {
           Array.prototype.forEach.call(group.querySelectorAll('[data-reader-value]'), function (option) {
@@ -359,6 +358,7 @@
 
       function setPanel(open) {
         var restoreFocus = !open && panel.contains(document.activeElement);
+        if (open) panel.style.setProperty('--lg-reader-top', (button.getBoundingClientRect().bottom + 8) + 'px');
         panel.hidden = !open;
         button.setAttribute('aria-expanded', open ? 'true' : 'false');
         if (restoreFocus) button.focus();
@@ -383,13 +383,17 @@
         var option = e.target.closest('[data-reader-value]');
         if (option) {
           var group = option.closest('[data-reader-group]');
-          apply(group.getAttribute('data-reader-group'), option.getAttribute('data-reader-value'), true);
+          var key = group.getAttribute('data-reader-group');
+          var value = option.getAttribute('data-reader-value');
+          apply(key, value, true);
+          store(key, value);
           return;
         }
         if (e.target.closest('[data-reader-reset]')) {
-          apply('text-size', SETTINGS['text-size'].fallback, false);
-          apply('spacing', SETTINGS.spacing.fallback, false);
-          apply('contrast', 'auto', false);
+          for (var key in SETTINGS) {
+            store(key, null);
+            apply(key, SETTINGS[key].fallback, false);
+          }
           if (status) status.textContent = reader.getAttribute('data-reader-reset-message') || 'Reset';
         }
       });
@@ -399,8 +403,8 @@
       });
 
       // Nonmodal: let Tab leave, then uncover its destination without moving it.
-      panel.addEventListener('focusout', function (e) {
-        if (e.relatedTarget && !panel.contains(e.relatedTarget)) setPanel(false);
+      reader.addEventListener('focusout', function (e) {
+        if (e.relatedTarget && !reader.contains(e.relatedTarget)) setPanel(false);
       });
 
       reader.addEventListener('keydown', function (e) {

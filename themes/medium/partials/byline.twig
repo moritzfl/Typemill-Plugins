@@ -8,7 +8,10 @@
 {% set theme = settings.themes.medium %}
 {% set bylineAuthor = metatabs.meta.author|default(settings.author)|default('') %}
 {% set published = metatabs.meta.manualdate ? metatabs.meta.manualdate : metatabs.meta.modified %}
-{% set words = content|striptags|trim|split(' ')|length %}
+{% set words = content
+    |replace({'</p>': ' ', '</li>': ' ', '<br>': ' ', '<br/>': ' ', '<br />': ' ', '&nbsp;': ' '})
+    |striptags|replace({"\n": ' ', "\r": ' ', "\t": ' ', ' ': ' '})
+    |split(' ')|filter(word => word != '')|length %}
 {% set minutes = max(1, (words / 200)|round(0, 'ceil')) %}
 
 <div class="md-byline">

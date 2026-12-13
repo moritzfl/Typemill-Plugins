@@ -74,8 +74,8 @@ async function main() {
         mkdirSync(gallery)
         write(join(gallery, 'index.md'), '# Selected writing\n\nA small collection of illustrated notes.\n')
         write(join(gallery, 'index.yaml'), 'meta:\n    title: Selected writing\n    navtitle: Gallery\n    contains: posts\n    noindex: true\n')
-        write(join(gallery, '20260927-note.md'), '# A quieter website\n\nThe article behind the thumbnail.\n')
-        write(join(gallery, '20260927-note.yaml'), 'meta:\n    title: A quieter website\n    heroimage: themes/atelier/atelier.png\n    heroimagealt: Theme preview\n    noindex: true\n')
+        write(join(gallery, '20260927-note.md'), '# A quieter website\n\n' + Array(3).fill(Array(70).fill('word').join('    ')).join('\n\n'))
+        write(join(gallery, '20260927-note.yaml'), 'meta:\n    title: A quieter website\n    heroimage: themes/atelier/atelier.png\n    heroimagealt: Theme preview\n    heroimagewidth: 800\n    heroimageheight: 600\n    noindex: true\n')
         write(stem + '.md', `# ${title}\n\nA page should fit its screen even when a title or site name is unusually long.\n\n## A clear next step\n\nA second paragraph keeps the ordinary reading layout in view.\n`)
         write(stem + '.yaml', `meta:\n    title: ${title}\n    navtitle: Review\n    hide: true\n    noindex: true\n`)
         browser = await puppeteer.launch({
@@ -128,6 +128,10 @@ async function main() {
                 const card = theme === 'atelier' ? '.at-tile' : '.md-post'
                 assert.equal(await page.$$eval(`${card} a`, links => links.length), 1, `${theme}: duplicate card links`)
                 const target = await page.$eval(`${card} a`, link => link.href)
+                if (theme === 'atelier') {
+                    assert.deepEqual(await page.$eval('.at-tile img', img =>
+                        [img.getAttribute('width'), img.getAttribute('height')]), ['800', '600'])
+                }
                 await Promise.all([
                     page.waitForNavigation({ waitUntil: 'networkidle2' }),
                     // The single card link may deliberately cover the thumbnail.
@@ -135,6 +139,7 @@ async function main() {
                 ])
                 assert.equal(page.url(), target, `${theme}: thumbnail is not clickable`)
                 if (theme === 'medium') {
+                    assert.match(await page.$eval('.md-byline__meta span:last-child', node => node.textContent), /^2 /)
                     assert(await page.$eval('.md-article__hero', figure => {
                         const image = figure.querySelector('img').getBoundingClientRect()
                         const column = figure.parentElement.getBoundingClientRect()
@@ -145,9 +150,14 @@ async function main() {
             }
 
             if (theme === 'legible') {
+                const overrides = () => page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('legible:')))
                 for (const [width, height] of [[320, 740], [667, 375]]) {
                     await page.setViewport({ width, height })
                     await page.goto(base + url, { waitUntil: 'networkidle2' })
+                    assert.deepEqual(await overrides(), [], 'Legible persisted defaults')
+                    await page.click('[data-reader-toggle]')
+                    await page.click('[data-reader-toggle]')
+                    assert(await page.$eval('[data-reader-panel]', panel => panel.hidden), 'Second toggle reopened the reader')
                     await page.click('[data-reader-toggle]')
                     await page.click('[data-reader-value="xl"]')
                     await page.click('[data-reader-value="spacious"]')
@@ -157,7 +167,9 @@ async function main() {
                         return rect.top >= 0 && rect.bottom <= innerHeight && rect.left >= 0
                             && rect.right <= innerWidth && panel.scrollWidth <= panel.clientWidth + 1
                     }), 'Legible: reader controls overflow with large text')
+                    assert.equal((await overrides()).length, 3)
                     await page.click('[data-reader-reset]')
+                    assert.deepEqual(await overrides(), [], 'Reset left reader overrides in storage')
                     await page.click('[data-reader-close]')
                     assert(await page.$eval('[data-reader-toggle]', button => button === document.activeElement), 'Reader close loses focus')
                 }
