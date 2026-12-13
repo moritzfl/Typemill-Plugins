@@ -5,6 +5,17 @@ the auth gotchas that cost significant debugging time.
 
 ---
 
+## Keep production site details local
+
+Never commit or push a specific site's settings, page copy, branding assets, redirects, screenshots, or rollout
+instructions, even when asked to commit all fixes. Keep these materials under the Git-ignored `output/` directory.
+Do not force-add them, change ignore rules to include them, or link to them from tracked files.
+
+Generic themes, plugins, and reusable fixes belong in the repository. Use fictional examples in docs and test
+fixtures. Before committing, check the staged diff and file list for site-specific details.
+
+---
+
 ## Docker environment
 
 The project ships a Docker-based Typemill instance for local testing.
