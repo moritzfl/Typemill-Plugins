@@ -38,6 +38,17 @@ final class Inbox
         $this->vault ??= new Vault($keyFile, false);
         // Verify even an empty inbox. Never accept submissions with a replacement key.
         $this->vault->open('key-check', $this->query('SELECT key_check FROM meta WHERE id = 1')->fetchColumn());
+        if ($this->query('PRAGMA user_version')->fetchColumn() < 3) {
+            $this->transaction(function () {
+                if ($this->query('PRAGMA user_version')->fetchColumn() >= 3) { return; }
+                $this->db->exec('ALTER TABLE meta ADD COLUMN checked INTEGER;
+                    ALTER TABLE meta ADD COLUMN connected INTEGER;
+                    ALTER TABLE meta ADD COLUMN probe_until INTEGER NOT NULL DEFAULT 0;
+                    ALTER TABLE meta ADD COLUMN next_probe INTEGER NOT NULL DEFAULT 0;
+                    ALTER TABLE meta ADD COLUMN cleaned INTEGER NOT NULL DEFAULT 0;
+                    PRAGMA user_version = 3');
+            });
+        }
     }
 
     private function initialize(int $version): void
@@ -182,10 +193,56 @@ final class Inbox
         $this->query('DELETE FROM messages WHERE accepted < ?', [$now - 30 * 86400]);
     }
 
-    public function tick(): void
+    /** Run cleanup on visits as well as cron, without writing on every request. */
+    public function tick(bool $worker = true): void
     {
-        $this->prune(time());
-        $this->query('UPDATE meta SET worker = ?', [time()]);
+        $now = time();
+        if ($worker || $this->query('SELECT cleaned FROM meta')->fetchColumn() <= $now - 600) {
+            $this->transaction(function () use ($now, $worker) {
+                $this->prune($now);
+                $this->query('UPDATE meta SET cleaned = ?, worker = COALESCE(?, worker)', [$now, $worker ? $now : null]);
+            });
+        }
+    }
+
+    public function probeDue(): bool
+    {
+        return (bool) $this->query('SELECT 1 FROM meta WHERE probe_until <= ? AND next_probe <= ?
+            AND EXISTS (SELECT 1 FROM destinations)', [time(), time()])->fetchColumn();
+    }
+
+    public function monitor(callable $probe, bool $force = false): void
+    {
+        // Claim the check atomically. Slow or interrupted SMTP must not cause
+        // every simultaneous visitor to open another connection.
+        $now = time();
+        $claim = $this->query('UPDATE meta SET probe_until = ? WHERE probe_until <= ? AND next_probe <= ?',
+            [$now + 300, $now, $force ? PHP_INT_MAX : $now]);
+        if (!$claim->rowCount()) { return; }
+        try {
+            $connected = $probe() === true;
+        } catch (Throwable $e) {
+            $connected = false;
+        }
+        $this->query('UPDATE meta SET checked = ?, connected = ?, next_probe = ?, probe_until = 0 WHERE probe_until = ?', [
+            time(), (int) $connected, time() + ($connected ? 3600 : 900), $now + 300,
+        ]);
+        if (!$connected) { error_log('Contact Inbox: SMTP connection check failed.'); }
+    }
+
+    public function health(): array
+    {
+        $row = $this->query('SELECT worker, checked, connected,
+            (SELECT MAX(accepted) FROM messages) AS lastAccepted,
+            (SELECT MIN(created) FROM messages WHERE accepted IS NULL) AS oldest,
+            (SELECT COUNT(*) FROM messages WHERE accepted IS NULL AND error IS NOT NULL) AS failed
+            FROM meta')->fetch();
+        $now = time();
+        $row['overdue'] = $row['oldest'] !== null && $row['oldest'] <= $now - 900;
+        $row['stale'] = $row['checked'] !== null && $row['checked'] <= $now - 7200;
+        $row['scheduled'] = $row['worker'] > $now - 900;
+        $row['warning'] = $row['overdue'] || $row['stale'] || $row['connected'] === 0 || $row['failed'] > 0;
+        return $row;
     }
 
     public function pending(): int
@@ -212,7 +269,7 @@ final class Inbox
         unset($row);
         return ['rows' => $rows, 'page' => $page, 'pages' => $pages, 'pending' => $this->pending(),
             'destinations' => (object) $this->destinations(), 'defaults' => Form::DEFAULTS,
-            'worker' => $this->query('SELECT worker FROM meta')->fetchColumn()];
+            'health' => $this->health()];
     }
 
     public function delete(string $id): bool

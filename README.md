@@ -100,8 +100,9 @@ CSS with custom properties, so there is no build step.
 
 Saves contact form submissions in a private administrator inbox before sending
 SMTP notifications. Each form names a destination such as `membership` or
-`press` without publishing the mailbox address. Includes per-destination test
-mail, automatic retries, delivery status and English and German forms.
+`press` without publishing the mailbox address. Includes encrypted storage,
+custom fields and privacy notices, optional local CAPTCHA, delivery health
+checks and automatic retries with or without cron. English and German forms.
 
 → See [`plugins/contactinbox/README.md`](plugins/contactinbox/README.md) for setup and the retry worker.
 

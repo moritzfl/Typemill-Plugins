@@ -22,16 +22,26 @@ try {
     }
     $inbox = new Inbox(contactinbox::directory());
     $smtp = new Smtp($settings);
+    if (($argv[1] ?? '') === '--check') {
+        // An external monitor must be able to detect a stopped worker without
+        // resetting its heartbeat or delivering any queued mail.
+        $health = $inbox->health();
+        $health['configured'] = $smtp->configured();
+        $health['pending'] = $inbox->pending();
+        echo json_encode($health, JSON_THROW_ON_ERROR) . "\n";
+        exit($health['configured'] && $health['scheduled'] && $health['connected'] && !$health['warning'] ? 0 : 1);
+    }
     $inbox->tick();
     $failed = 0;
     for ($i = 0; $i < 20 && ($id = $inbox->next()); $i++) {
         if (!$inbox->deliver($id, [$smtp, 'send'])) { $failed++; }
     }
-    if ($failed || !$smtp->configured()) {
+    if ($inbox->probeDue()) { $inbox->monitor([$smtp, 'probe']); }
+    if ($failed || !$smtp->configured() || $inbox->health()['warning']) {
         fwrite(STDERR, "Contact Inbox: check delivery and SMTP settings. Pending: " . $inbox->pending() . "\n");
         exit(1);
     }
 } catch (Throwable $e) {
-    fwrite(STDERR, "Contact Inbox: check database, permissions and Typemill settings.\n");
+    fwrite(STDERR, "Contact Inbox: check database, encryption key, permissions and Typemill settings.\n");
     exit(1);
 }

@@ -8,6 +8,13 @@ const app = Vue.createApp({
     methods: {
         t(text) { return this.$filters.translate(text); },
         date(seconds) { return new Date(seconds * 1000).toLocaleString(); },
+        connection() {
+            const health = this.state.health;
+            if (!this.state.smtp) return this.t('Check SMTP settings');
+            if (!health.checked) return this.t('SMTP not checked yet');
+            if (health.stale) return this.t('SMTP check overdue');
+            return this.t(health.connected ? 'SMTP connected' : 'SMTP connection failed');
+        },
         changed(row) { return this.state.destinations[row.target]?.recipient !== row.recipient; },
         delivery(row) {
             if (row.accepted) return this.t('Accepted by SMTP');

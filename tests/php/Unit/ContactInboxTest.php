@@ -162,6 +162,41 @@ final class ContactInboxTest extends TestCase
         self::assertSame(['lost'], array_column($this->inbox->page(1, false)['rows'], 'id'));
     }
 
+    public function testVisitOnlyMaintenanceChecksOnceAndSurfacesFailureAndRecovery(): void
+    {
+        $this->receive('backlog');
+        $this->receive('old');
+        $this->inbox->deliver('old', static fn () => null);
+        $db = new PDO('sqlite:' . $this->dir . '/.inbox.sqlite');
+        $db->exec("UPDATE messages SET created = 1;
+            UPDATE messages SET accepted = 2 WHERE id = 'old';
+            UPDATE receipts SET created = 1");
+        $this->inbox->tick(false);
+        self::assertSame(0, $db->query('SELECT COUNT(*) FROM receipts')->fetchColumn());
+        self::assertSame(['backlog'], array_column($this->inbox->page(1, false)['rows'], 'id'));
+        self::assertTrue($this->inbox->health()['overdue']);
+        self::assertFalse($this->inbox->health()['scheduled']);
+        self::assertTrue($this->inbox->probeDue());
+        $calls = [];
+        $this->inbox->monitor(function () use (&$calls) {
+            $calls[] = 'first';
+            $this->open()->monitor(function () use (&$calls) { $calls[] = 'parallel'; return true; }, true);
+            throw new \RuntimeException('Do not expose provider details');
+        });
+        $this->inbox->monitor(function () use (&$calls) { $calls[] = 'early'; return true; });
+        self::assertSame(['first'], $calls);
+        self::assertFalse($this->inbox->probeDue());
+        self::assertSame(0, $this->inbox->health()['connected']);
+        $this->inbox->monitor(static fn () => true, true);
+        self::assertTrue($this->inbox->health()['warning'], 'A connection alone cannot clear an old queue');
+        $this->inbox->deliver('backlog', static fn () => null);
+        self::assertFalse($this->inbox->health()['warning']);
+        $db->exec('UPDATE meta SET worker = 1, checked = 1, next_probe = 1');
+        self::assertTrue($this->inbox->probeDue());
+        self::assertTrue($this->inbox->health()['stale']);
+        self::assertFalse($this->inbox->health()['scheduled']);
+    }
+
     public function testKeyLossAndReplacementFailClosedWithoutOverwritingStoredData(): void
     {
         $this->receive('stored');

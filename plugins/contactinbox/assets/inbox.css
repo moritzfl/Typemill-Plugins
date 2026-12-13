@@ -13,6 +13,8 @@
 .ci input { display: block; width: 100%; margin-top: .25rem; font-weight: 400; }
 .ci input:read-only { color: var(--muted); }
 .ci-notice { margin-top: 1rem; padding: .75rem 1rem; border-inline-start: 3px solid var(--accent); background: var(--surface); }
+.ci .ci-health { padding: 0; }
+.ci-health .ci-body { padding-top: 0; }
 .ci-muted { margin-block: .5rem 1rem; color: var(--muted); font-size: .875rem; }
 .ci-targets { margin-block: 1.25rem 1.75rem; border: 1px solid var(--line); }
 .ci-targets summary { background: var(--surface); font-weight: 600; }

@@ -34,6 +34,7 @@ const clear = () => {
 }
 const messages = [], errors = []
 let browser, server, startTls, reject = false
+let authenticated = 0
 
 // Keep the full SMTP envelope as well as DATA: checking To alone would miss
 // accidental extra recipients. Never talk to an external server.
@@ -59,7 +60,7 @@ function relay(socket, greet = true) {
             else if (auth === 'user' && Buffer.from(text, 'base64').toString() === username) {
                 auth = 'password'; line('334 UGFzc3dvcmQ6')
             } else if (auth === 'password' && Buffer.from(text, 'base64').toString() === password) {
-                auth = ''; authorized = true; line('235 OK')
+                auth = ''; authorized = true; authenticated++; line('235 OK')
             } else if (text === 'QUIT') socket.end('221 Bye\r\n')
             else if (!authorized) line('535 Authentication required')
             else if (/^(MAIL FROM|RCPT TO):/.test(text)) { envelope.push(text); line('250 OK') }
@@ -132,8 +133,13 @@ try {
     await click('.ci-target button')
     assert.match(await admin.$eval('.ci [role=alert]', node => node.textContent), /Test failed/)
     assert.equal(messages.length, 0, 'Untrusted certificate accepted')
+    await admin.click('.ci-health summary')
+    await click('.ci-health button')
+    assert.match(await admin.$eval('.ci-health summary', el => el.innerText), /SMTP connection failed/)
+    assert.equal(authenticated, 0)
     copyFileSync(temp + '/cert', ca)
     execFileSync('update-ca-certificates', [], { stdio: 'pipe' })
+    sql('UPDATE meta SET next_probe = 0')
     await click('.ci-target button')
     assert.match(await admin.$eval('.ci [role=status]', node => node.textContent), /Accepted by SMTP/)
     assert.equal(messages.length, 1)
@@ -150,6 +156,13 @@ try {
         assert(await visitor.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
     }
     await visit()
+    await visit()
+    assert.equal(authenticated, 2, 'Expected exactly one test send and one automatic SMTP check')
+    assert.equal(messages.length, 1)
+    await open()
+    assert.match(await admin.$eval('.ci-health', el => el.textContent), /SMTP connected/)
+    assert.match(await admin.$eval('.ci-health', el => el.textContent), /Page visits run retries/)
+    console.log('ok: no-cron health monitoring, TLS failure and recovery without sending extra mail')
     assert.equal((await fetch(base + '/api/v1/contactinbox/state')).status, 401)
     const database = await fetch(base + '/data/contactinbox/.inbox.sqlite')
     assert([403, 404].includes(database.status))
@@ -192,10 +205,16 @@ try {
     assert.equal(await admin.$('.ci-message img'), null)
     assert.match(await admin.$eval('.ci-row', node => node.textContent), /Pending/)
     assert.match(await admin.$eval('#systemNavigation', node => node.textContent), /1 pending/)
+    assert.match(await admin.$eval('.ci-health summary', el => el.innerText), /Failed notifications: 1/)
     reject = false
     sql('UPDATE messages SET due = 0')
     const worker = await promisify(execFile)('php', [join(root, 'plugins/contactinbox/worker.php')])
     assert.equal(worker.stdout + worker.stderr, '')
+    const report = JSON.parse(execFileSync('php', [join(root, 'plugins/contactinbox/worker.php'), '--check']))
+    assert.equal(report.scheduled, true)
+    assert.equal(report.warning, false)
+    assert.equal(report.pending, 0)
+    assert.equal(report.connected, 1)
     await open()
     assert.match(await admin.$eval('.ci-row', node => node.textContent), /Accepted by SMTP/)
     assert.equal(messages.length, 3)

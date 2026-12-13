@@ -21,7 +21,21 @@ TEXT_QUESTION_ADDITION: Textaufgabe (Addition)
 IMAGE_CAPTCHA_REQUIRES_GD: Bild-CAPTCHA (benötigt GD)
 CHECK_THE_FORM_SETTINGS_PRIVACY_LINKS_MUST_START_WITH_OR_HTTPS: 'Prüfen Sie die Formularfelder. Datenschutzlinks müssen mit / oder https:// beginnen.'
 MESSAGES_ARE_SAVED_LOCALLY_SET_UP_SMTP_WITH_TLS_IN_SYSTEM_→_EMAIL_TO_SEND_NOTIFICATIONS: 'Nachrichten werden lokal gespeichert. Richten Sie unter System → E-Mail SMTP mit TLS für Benachrichtigungen ein.'
-RETRIES_DEPEND_ON_PAGE_VISITS_SCHEDULE_PLUGINS_CONTACTINBOX_WORKER_PHP_EVERY_MINUTE_FOR_RELIABLE_DELIVERY: 'Wiederholungen hängen von Seitenaufrufen ab. Führen Sie plugins/contactinbox/worker.php für zuverlässigen Versand jede Minute aus.'
+DELIVERY_HEALTH: Versandstatus
+FAILED_NOTIFICATIONS: Fehlgeschlagene Benachrichtigungen
+QUEUE_DELAYED: Versand verzögert
+SCHEDULED_WORKER_ACTIVE: Geplanter Hintergrunddienst aktiv
+WORKER_LAST_SEEN: Letzter Lauf des Hintergrunddienstes
+PAGE_VISITS_RUN_RETRIES_AND_CHECKS_WITHOUT_TRAFFIC_THEY_WAIT_FOR_THE_NEXT_VISIT: 'Seitenaufrufe lösen erneute Zustellversuche und Prüfungen aus. Ohne Besucher warten sie bis zum nächsten Aufruf.'
+LAST_SMTP_CHECK: Letzte SMTP-Prüfung
+LAST_SMTP_ACCEPTANCE: Letzte SMTP-Annahme
+OLDEST_PENDING_MESSAGE: Älteste ausstehende Nachricht
+CHECKS_THE_SECURE_CONNECTION_AND_CONFIGURED_LOGIN_WITHOUT_SENDING_EMAIL_USE_SEND_TEST_TO_CHECK_A_MAILBOX: 'Prüft die sichere Verbindung und die konfigurierte Anmeldung ohne E-Mail-Versand. Mit „Test senden“ prüfen Sie ein Zielpostfach.'
+CHECK_CONNECTION_NOW: Verbindung jetzt prüfen
+SMTP_NOT_CHECKED_YET: SMTP noch nicht geprüft
+SMTP_CHECK_OVERDUE: SMTP-Prüfung überfällig
+SMTP_CONNECTED: SMTP verbunden
+SMTP_CONNECTION_FAILED: SMTP-Verbindung fehlgeschlagen
 DESTINATIONS: Empfänger
 PASTE_THE_SHORTCODE_ON_ITS_OWN_LINE_VISITORS_SEE_THE_ALIAS_ONLY: 'Fügen Sie den Shortcode in eine eigene Zeile ein. Besucher sehen nur den Alias.'
 SEND_TEST: Test senden

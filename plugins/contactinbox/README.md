@@ -73,8 +73,7 @@ that user's crontab:
 ```
 
 The worker handles up to 20 due messages, runs retention cleanup and exits nonzero
-on configuration, storage or delivery failures. Monitor its exit status. The
-inbox shows a warning if it has not checked in within 15 minutes. A pending
+on configuration, storage or delivery failures. Monitor its exit status. A pending
 count also appears in System navigation. Use **Pending only** to review failed
 notifications and **Retry now** after correcting SMTP settings. Changing or
 removing a destination pauses automatic sending of messages addressed to the
@@ -85,6 +84,28 @@ It can still bounce or end up in spam. Monitor the sender mailbox for bounces.
 If a connection drops just after acceptance, a retry can produce a second email
 with the same Message-ID and reference. Repeating the same form POST returns the
 original reference without queuing a second message.
+
+### Hosting without cron
+
+The fallback is automatic. Each public page request reaching Typemill can retry
+one due notification, run periodic cleanup and, when there is no due message,
+check SMTP. A quiet site waits for the next visit. An external uptime monitor can
+request an uncached public page every minute to provide regular traffic. Pages
+served entirely from a CDN cache do not run PHP. **Retry now** works independently.
+
+### Delivery health
+
+The worker or public visits check SMTP over TLS, including the configured login,
+hourly and after 15 minutes on failure. Probes send no mail. In **Contact inbox →
+Delivery health**, check the last connection, last acceptance, oldest pending
+message and whether a worker checked in within 15 minutes. A connection failure,
+a check older than two hours, failed notifications or a queue delayed by 15 minutes
+trigger a warning. Use **Check connection now** after correcting SMTP settings.
+
+For a separate cron watchdog, `php plugins/contactinbox/worker.php --check`
+prints a JSON summary without personal data, sending mail or refreshing the
+heartbeat. It exits nonzero on warnings, missing configuration or checks, or a
+missing/stale scheduled worker. On visit-only hosts use the inbox status instead.
 
 ## Privacy and storage
 
@@ -106,7 +127,7 @@ original reference without queuing a second message.
   alongside a database restore. A missing or wrong key blocks writes and reads;
   lost keys cannot be recovered. Encryption protects a database copy, not a
   compromised PHP host, mailboxes or older unencrypted backups.
-- Cleanup on new submissions and worker runs removes messages 30 days after
+- Cleanup on page visits, new submissions and worker runs removes messages 30 days after
   SMTP acceptance. Pending messages remain until accepted or explicitly deleted.
   Deleting a message also cancels its pending notification. Include these
   details in the site's privacy notice.

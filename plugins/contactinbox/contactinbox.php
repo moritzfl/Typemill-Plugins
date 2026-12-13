@@ -61,9 +61,12 @@ class contactinbox extends Plugin
         // Make stalled notifications visible even when nobody opens the inbox.
         if (is_file(self::directory() . '/' . Inbox::FILE)) {
             try {
-                $pending = (new Inbox(self::directory()))->pending();
+                $inbox = new Inbox(self::directory());
+                $pending = $inbox->pending();
                 if ($pending) {
                     $title = $this->german() ? "Kontaktpostfach ($pending ausstehend)" : "Contact inbox ($pending pending)";
+                } elseif ($inbox->health()['warning']) {
+                    $title .= ' (!)';
                 }
             } catch (\Throwable $e) {
                 $title .= ' (!)';
@@ -204,12 +207,17 @@ class contactinbox extends Plugin
         register_shutdown_function(function () use ($id) {
             try {
                 $inbox = new Inbox(self::directory());
-                $id ??= $inbox->next();
-                if (!$id) { return; }
+                if (!$id) {
+                    $inbox->tick(false);
+                    $id = $inbox->next();
+                    if (!$id && !$inbox->probeDue()) { return; }
+                }
                 ignore_user_abort(true);
                 if (session_status() === PHP_SESSION_ACTIVE) { session_write_close(); }
                 if (function_exists('fastcgi_finish_request')) { fastcgi_finish_request(); }
-                $inbox->deliver($id, [new Smtp($this->getSettings()), 'send']);
+                $smtp = new Smtp($this->getSettings());
+                if ($id) { $inbox->deliver($id, [$smtp, 'send']); }
+                else { $inbox->monitor([$smtp, 'probe']); }
             } catch (\Throwable $e) {
                 error_log('Contact Inbox: background delivery unavailable. Check the inbox and worker.');
             }
@@ -250,6 +258,10 @@ class contactinbox extends Plugin
         }
         try {
             $inbox = new Inbox(self::directory());
+            if ($action === 'probe') {
+                $inbox->monitor([new Smtp($this->getSettings()), 'probe'], true);
+                return $this->json($response, ['error' => null]);
+            }
             if ($action === 'test' && $recipient === $inbox->recipient($target)) {
                 $error = (new Smtp($this->getSettings()))->send(['target' => $target,
                     'recipient' => $recipient, 'id' => bin2hex(random_bytes(12)),

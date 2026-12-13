@@ -32,16 +32,13 @@ final class Smtp
             && (empty($s['mailsmtpauth']) || (!empty($s['mailusername']) && $this->password !== ''));
     }
 
-    /** Return a safe diagnostic only. SMTP replies can contain addresses or message content. */
-    public function send(array $row): ?string
+    private function client(): PHPMailer
     {
-        if (!$this->configured()) { return 'configuration'; }
         $s = $this->settings;
-        $domain = substr(strrchr($s['mailfrom'], '@'), 1);
         $mail = new PHPMailer(true);
         $mail->isSMTP();
         $mail->Host = $s['mailhost'];
-        $mail->Hostname = $domain;
+        $mail->Hostname = substr(strrchr($s['mailfrom'], '@'), 1);
         $mail->Port = (int) $s['mailport'];
         $mail->SMTPSecure = $s['mailsmtpsecure'];
         $mail->SMTPAuth = !empty($s['mailsmtpauth']);
@@ -52,9 +49,29 @@ final class Smtp
         $mail->CharSet = PHPMailer::CHARSET_UTF8;
         $mail->Encoding = PHPMailer::ENCODING_BASE64;
         $mail->setFrom($s['mailfrom'], $s['mailfromname'] ?? '');
+        return $mail;
+    }
+
+    /** Exercise TLS and configured authentication without sending a message. */
+    public function probe(): bool
+    {
+        if (!$this->configured()) { return false; }
+        try {
+            $mail = $this->client();
+            return $mail->smtpConnect();
+        } finally {
+            if (isset($mail)) { $mail->smtpClose(); }
+        }
+    }
+
+    /** Return a safe diagnostic only. SMTP replies can contain addresses or message content. */
+    public function send(array $row): ?string
+    {
+        if (!$this->configured()) { return 'configuration'; }
+        $mail = $this->client();
         $mail->addAddress($row['recipient']);
         if (isset($row['email'])) { $mail->addReplyTo($row['email']); }
-        $mail->MessageID = '<contact.' . $row['id'] . '@' . $domain . '>';
+        $mail->MessageID = '<contact.' . $row['id'] . '@' . $mail->Hostname . '>';
         $mail->Subject = 'Contact [' . $row['target'] . '] ' . $row['id'];
         $mail->Body = $row['name'] . "\n" . ($row['email'] ?? '') . "\n";
         if (($row['subject'] ?? '') !== '') { $mail->Subject .= ' — ' . $row['subject']; }

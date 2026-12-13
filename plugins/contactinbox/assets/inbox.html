@@ -9,9 +9,25 @@
         <p v-if="!state.smtp" class="ci-notice ci-warning">
             {{ t('Messages are saved locally. Set up SMTP with TLS in System → Email to send notifications.') }}
         </p>
-        <p v-if="!state.worker || state.worker < now - 900" class="ci-notice">
-            {{ t('Retries depend on page visits. Schedule plugins/contactinbox/worker.php every minute for reliable delivery.') }}
-        </p>
+        <details class="ci-health ci-notice" :class="{ 'ci-warning': state.health.warning }" :open="state.health.warning">
+            <summary>
+                <strong>{{ t('Delivery health') }}</strong> · {{ connection() }}
+                <span v-if="state.health.failed"> · {{ t('Failed notifications') }}: {{ state.health.failed }}</span>
+                <span v-if="state.health.overdue"> · {{ t('Queue delayed') }}</span>
+            </summary>
+            <div class="ci-body">
+                <p v-if="state.health.scheduled">{{ t('Scheduled worker active') }} · {{ date(state.health.worker) }}</p>
+                <p v-else>
+                    <strong v-if="state.health.worker">{{ t('Worker last seen') }}: {{ date(state.health.worker) }}. </strong>
+                    {{ t('Page visits run retries and checks. Without traffic they wait for the next visit.') }}
+                </p>
+                <p v-if="state.health.checked">{{ t('Last SMTP check') }}: {{ date(state.health.checked) }}</p>
+                <p v-if="state.health.lastAccepted">{{ t('Last SMTP acceptance') }}: {{ date(state.health.lastAccepted) }}</p>
+                <p v-if="state.health.oldest">{{ t('Oldest pending message') }}: {{ date(state.health.oldest) }}</p>
+                <p class="ci-muted">{{ t('Checks the secure connection and configured login without sending email. Use Send test to check a mailbox.') }}</p>
+                <button :disabled="busy" @click="act({ action: 'probe' })">{{ t('Check connection now') }}</button>
+            </div>
+        </details>
         <details class="ci-targets" :open="!Object.keys(state.destinations).length || !state.rows.length">
             <summary>{{ t('Destinations') }} ({{ Object.keys(state.destinations).length }})</summary>
             <div class="ci-body">
