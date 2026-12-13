@@ -68,6 +68,8 @@ The **Entire history** archive is a **content backup**. It does not include Type
 | `manifest.json` | Export metadata (format version, selected media folders, recycle bin flag, file counts, timestamp) |
 
 Maximum export size is 200 MB. Very large sites may need to export in smaller parts or increase server limits.
+If a referenced snapshot is missing or fails its integrity check, the export stops and the server log identifies
+the member. Restore that file from backup, or uncheck **Include recycle bin data** to export the live site separately.
 
 #### Getting your data back
 

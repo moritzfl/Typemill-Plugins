@@ -105,9 +105,6 @@ class VersionExportService
         StorageWrapper $storage,
         ExportOptions $options
     ): ?array {
-        $pageRecords = $records->loadAllPageRecords();
-        $assetRecords = $options->includeRecycleBin ? $records->loadAllAssetRecords() : [];
-
         $zip = ZipCreator::open();
         if ($zip === null) {
             return null;
@@ -123,6 +120,8 @@ class VersionExportService
         $assetRecordsExported = 0;
 
         try {
+            $pageRecords = $records->loadAllPageRecords();
+            $assetRecords = $options->includeRecycleBin ? $records->loadAllAssetRecords() : [];
             $contentRoot = rtrim($storage->getFolderPath('contentFolder'), DIRECTORY_SEPARATOR);
             if (is_dir($contentRoot)) {
                 $before = $stats['files'];
@@ -146,7 +145,7 @@ class VersionExportService
             $mediaRoot = $this->resolveMediaRoot($storage);
             if ($mediaRoot !== null && $options->mediaFolders !== []) {
                 $before = $stats['files'];
-                foreach ($options->mediaFolders as $folder) {
+                foreach (array_unique($options->mediaFolders) as $folder) {
                     if (!$this->isValidMediaSubfolderName($folder) || $this->shouldSkipMediaSubfolder($folder)) {
                         continue;
                     }
@@ -192,7 +191,7 @@ class VersionExportService
             }
 
             if ($options->includeRecycleBin) {
-                $this->addSnapshotDirectoryToZip($zip, $storage, $stats);
+                $this->addSnapshotsToZip($zip, $storage, $assetRecords, $stats);
             }
         } catch (\RuntimeException | \JsonException $exception) {
             error_log('[versions] Full export aborted: ' . $exception->getMessage());
@@ -257,17 +256,38 @@ class VersionExportService
         return $mediaRoot;
     }
 
-    private function addSnapshotDirectoryToZip(ZipCreator $zip, StorageWrapper $storage, array &$stats): void
+    private function addSnapshotsToZip(ZipCreator $zip, StorageWrapper $storage, array $records, array &$stats): void
     {
-        $snapshotsPath = rtrim($storage->getFolderPath('dataFolder'), DIRECTORY_SEPARATOR)
-            . DIRECTORY_SEPARATOR . 'versions'
-            . DIRECTORY_SEPARATOR . 'snapshots';
-
-        if (!is_dir($snapshotsPath)) {
-            return;
+        // Walking the directory alone silently misses deleted payloads and
+        // includes abandoned copies. Use the records being archived as the list.
+        $root = rtrim($storage->getFolderPath('dataFolder'), DIRECTORY_SEPARATOR) . '/versions/snapshots/';
+        $members = [];
+        foreach ($records as $record) {
+            foreach ($record['versions'] as $version) {
+                foreach ($version['snapshot_files'] ?? [] as $file) {
+                    if (!isset($file['snapshot_key'])) {
+                        continue; // Inline content and empty directories live in the JSON.
+                    }
+                    $key = $file['snapshot_key'];
+                    if (!AssetVersionStore::isValidSnapshotKey($key)
+                        || !str_starts_with($key, $record['record_id'] . '/' . $version['id'] . '/')) {
+                        throw new \RuntimeException('Invalid snapshot key in export.');
+                    }
+                    $members[$key] = $file;
+                }
+            }
         }
 
-        $this->addDirectoryToZip($zip, $snapshotsPath, 'versions/snapshots', $stats);
+        foreach ($members as $key => $file) {
+            $path = $root . $key;
+            $size = is_file($path) && !is_link($path) ? @filesize($path) : false;
+            if ($size === false || (isset($file['size']) && $file['size'] !== $size)
+                || (isset($file['sha256']) && @hash_file('sha256', $path) !== $file['sha256'])
+                || !$zip->addFile('versions/snapshots/' . $key, $path)) {
+                throw new \RuntimeException('Missing or damaged snapshot: ' . $key);
+            }
+            $this->trackFileExport($stats, $size);
+        }
     }
 
     private function addDirectoryToZip(ZipCreator $zip, string $directory, string $zipPrefix, array &$stats): void
@@ -295,8 +315,6 @@ class VersionExportService
                 throw new \RuntimeException('Cannot determine export member size.');
             }
 
-            $this->trackFileExport($stats, (int) $fileSize);
-
             $zipPath = $zipPrefix . '/' . $relativePath;
             // ZipArchive defers addFile reads until close. Capture library data
             // while its shared lock is still held.
@@ -309,6 +327,7 @@ class VersionExportService
             if (!$added) {
                 throw new \RuntimeException('Could not archive ' . $zipPath);
             }
+            $this->trackFileExport($stats, $fileSize);
         }
     }
 

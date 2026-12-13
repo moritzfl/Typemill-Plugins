@@ -427,6 +427,13 @@ class AssetVersionStore
         return \Plugins\preview\PreviewIntegration::trashPreviewResolver();
     }
 
+    public static function isValidSnapshotKey(mixed $key): bool
+    {
+        return is_string($key) && preg_match('~^[a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+/.+$~D', $key)
+            && !str_contains($key, '\\') && !str_contains($key, "\0")
+            && !array_intersect(['', '.', '..'], explode('/', $key));
+    }
+
     public function readSnapshotFileContent(array $file): ?string
     {
         if (!empty($file['directory'])) {
@@ -434,8 +441,7 @@ class AssetVersionStore
         }
         if (isset($file['snapshot_key'])) {
             $key = $file['snapshot_key'];
-            if (!is_string($key) || !preg_match('~^[a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+/.+~D', $key)
-                || str_contains($key, '\\') || str_contains($key, "\0") || in_array('..', explode('/', $key), true)) {
+            if (!self::isValidSnapshotKey($key)) {
                 return null;
             }
             $path = $this->getSnapshotBasePath() . '/' . $key;
@@ -636,11 +642,11 @@ class AssetVersionStore
     private function copyToSnapshot(string $srcPath, string $recordId, string $versionId, string $location, string $relativePath): array
     {
         $relativePath = str_replace('\\', '/', $relativePath);
-        if ($relativePath === '' || in_array('..', explode('/', $relativePath), true) || str_starts_with($relativePath, '/') || is_link($srcPath)) {
+        $key = "$recordId/$versionId/$location/$relativePath";
+        if (!self::isValidSnapshotKey($key) || is_link($srcPath)) {
             throw new \RuntimeException('Invalid snapshot source.');
         }
 
-        $key = "$recordId/$versionId/$location/$relativePath";
         $destPath = $this->getSnapshotBasePath() . '/' . $key;
         $destDir = dirname($destPath);
         if (!is_dir($destDir) && !@mkdir($destDir, 0775, true) && !is_dir($destDir)) {

@@ -5,6 +5,9 @@
  *   npm run test:browser
  */
 import puppeteer from 'puppeteer'
+import { createHash } from 'node:crypto'
+import { chmodSync, existsSync, lstatSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { basename, join } from 'node:path'
 
 const BASE_URL = process.env.TM_BASE_URL || 'http://127.0.0.1:8080'
 const USERNAME = process.env.TM_USER || 'admin'
@@ -310,6 +313,34 @@ async function assertTypemillUpdatePage(page) {
     }
 }
 
+async function assertIncompleteBackupStopsDelete(page) {
+    const root = process.env.TM_ROOT || '/var/www/html'
+    const folder = mkdtempSync(join(root, 'media/files/trash-test-'))
+    const name = basename(folder)
+    const id = createHash('sha1').update(`asset|mediafiles|${name}`).digest('hex')
+    const record = join(root, 'data/versions/assets', `${id}.json`)
+    const snapshots = join(root, 'data/versions/snapshots', id)
+    try {
+        // A dangling link is unreadable even on Docker mounts that ignore chmod.
+        chmodSync(folder, 0o777)
+        writeFileSync(join(folder, 'a.txt'), 'readable')
+        symlinkSync('missing.txt', join(folder, 'b.txt'))
+        const status = await page.evaluate(async path => {
+            const response = await fetch('/api/v1/files/entry', {
+                method: 'DELETE', headers: { 'Content-Type': 'application/json', 'X-Session-Auth': 'true' },
+                body: JSON.stringify({ path }),
+            })
+            return response.status
+        }, name)
+        assert(status === 500, `Incomplete snapshot: expected delete refusal, got HTTP ${status}`)
+        assert(readFileSync(join(folder, 'a.txt'), 'utf8') === 'readable' && lstatSync(join(folder, 'b.txt')).isSymbolicLink(),
+            'Incomplete snapshot allowed a partial delete')
+        assert(!existsSync(record) && !existsSync(snapshots), 'Incomplete snapshot left a record or staged bytes')
+    } finally {
+        rmSync(folder, { recursive: true, force: true })
+    }
+}
+
 async function main() {
     const launchOptions = {
         headless: true,
@@ -331,6 +362,8 @@ async function main() {
             console.log(`ok: ${spec.name}`)
         }
 
+        await assertIncompleteBackupStopsDelete(page)
+        console.log('ok: unreadable member prevents folder deletion')
         await assertTypemillUpdatePage(page)
         console.log('ok: Typemill Update')
 

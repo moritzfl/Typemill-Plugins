@@ -149,7 +149,10 @@ class MediaFilesTrashTest extends TestCase
         unlink($path);
         self::assertFalse($store->restoreDeletedEntry($id, 'version_folder', true, 'asset')['success']);
         self::assertNull($store->createTrashDownloadPackage($id, 'version_folder', 'asset'));
+        self::assertNull($store->exportAllHistory(new ExportOptions([], true)));
+        self::assertNotNull($store->exportAllHistory(new ExportOptions([], false)));
         file_put_contents($path, 'bad');
+        self::assertNull($store->exportAllHistory(new ExportOptions([], true)));
         self::assertFalse($store->restoreDeletedEntry($id, 'version_folder', true, 'asset')['success']);
         self::assertSame('keep', $storage->getFile('fileFolder', 'bundle', 'empty'));
         file_put_contents($path, 'old');
@@ -170,6 +173,35 @@ class MediaFilesTrashTest extends TestCase
         $store->rollbackAssetTrashEntry($new['record_id'], 'version_new', $new['previous_deleted']);
         self::assertTrue($store->restoreDeletedEntry($new['record_id'], 'version_old', true, 'asset')['success']);
         self::assertSame('first', $storage->getFile('fileFolder', '', 'same.txt'));
+    }
+
+    public function testFailedRecordRemovalRollsBackForcedRestoreAndAllowsRetry(): void
+    {
+        $this->setUpRoots();
+        $storage = new class($this->fileRoot, $this->dataRoot) extends TestFileFolderStorage {
+            public bool $fail = true;
+            public function deleteFile(string $location, string $folder, string $filename): bool
+            {
+                if ($location === 'dataFolder' && $this->fail) {
+                    return false;
+                }
+                return parent::deleteFile($location, $folder, $filename);
+            }
+        };
+        $storage->writeFile('fileFolder', 'bundle', 'one.txt', 'first');
+        $storage->writeFile('fileFolder', 'bundle', 'two.txt', 'second');
+        $result = $this->makeStore()->storeMediaFilesDeletion('bundle', 'admin', 1, 'Admin', 'v1');
+        $id = $result['record_id'];
+        $storage->writeFile('fileFolder', 'bundle', 'one.txt', 'replacement');
+        $storage->deleteFile('fileFolder', 'bundle', 'two.txt');
+        $store = new VersionStore($storage);
+        self::assertFalse($store->restoreDeletedEntry($id, 'v1', true, 'asset')['success']);
+        self::assertSame('replacement', $storage->getFile('fileFolder', 'bundle', 'one.txt'));
+        self::assertFalse($storage->checkFile('fileFolder', 'bundle', 'two.txt'));
+        $storage->fail = false;
+        self::assertTrue($store->restoreDeletedEntry($id, 'v1', true, 'asset')['success']);
+        self::assertSame('first', $storage->getFile('fileFolder', 'bundle', 'one.txt'));
+        self::assertSame('second', $storage->getFile('fileFolder', 'bundle', 'two.txt'));
     }
 
     public function testAbortedCaptureLeavesNoCopies(): void
