@@ -72,32 +72,36 @@ class AssetTrashMiddleware implements MiddlewareInterface
      */
     private function processWithTrashSnapshot(Request $request, RequestHandler $handler, callable $createSnapshot): Response
     {
+        if ($this->requestForceDelete($request)) {
+            return $handler->handle($request);
+        }
         try {
             $snapshot = $createSnapshot();
         } catch (SnapshotTooLargeException $exception) {
-            if (!$this->requestForceDelete($request)) {
-                return $this->tooLargeResponse($exception);
-            }
-
-            $snapshot = ['success' => false];
+            return $this->tooLargeResponse($exception);
+        }
+        if (empty($snapshot['success'])) {
+            $response = new SlimResponse();
+            $response->getBody()->write(json_encode(['message' => $snapshot['message']]));
+            return $response->withHeader('Content-Type', 'application/json')->withStatus($snapshot['status'] ?? 500);
         }
 
-        $recordId = ($snapshot['success'] ?? false) ? (string) ($snapshot['record_id'] ?? '') : '';
+        $recordId = $snapshot['record_id'];
         $versionId = (string) ($snapshot['version_id'] ?? '');
         $previousDeleted = $snapshot['previous_deleted'] ?? null;
 
         try {
             $response = $handler->handle($request);
         } catch (\Throwable $exception) {
-            if ($recordId !== '') {
-                $this->store->rollbackAssetTrashEntry($recordId, $versionId, $previousDeleted);
-            }
+            $this->store->rollbackAssetTrashEntry($recordId, $versionId, $previousDeleted);
 
             throw $exception;
         }
 
-        if ($recordId !== '' && $response->getStatusCode() >= 400) {
+        if ($response->getStatusCode() >= 400) {
             $this->store->rollbackAssetTrashEntry($recordId, $versionId, $previousDeleted);
+        } elseif (isset($snapshot['prune'])) {
+            $this->store->pruneAssetVersions($recordId, $snapshot['prune']);
         }
 
         return $response;
@@ -155,7 +159,7 @@ class AssetTrashMiddleware implements MiddlewareInterface
     {
         $params = $request->getParsedBody();
 
-        return is_array($params) && !empty($params['force_delete']);
+        return is_array($params) && filter_var($params['force_delete'] ?? false, FILTER_VALIDATE_BOOLEAN);
     }
 
     private function tooLargeResponse(SnapshotTooLargeException $exception): Response

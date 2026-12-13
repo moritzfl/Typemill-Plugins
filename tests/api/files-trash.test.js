@@ -56,12 +56,15 @@ describe('Files manager delete → versions trash', () => {
         expect(match, `Expected trash entry for ${filename}`).toBeTruthy()
         expect(match.item_type).toMatch(/asset/)
 
-        if (match?.record_id && match?.version_id) {
-            await apiDelete(session, `${BASE_URL}/api/v1/versions/trash/entry`, {
-                record_id: match.record_id,
-                version_id: match.version_id,
-                record_type: 'asset',
-            })
+        const entry = { record_id: match.record_id, version_id: match.version_id, record_type: 'asset' }
+        try {
+            const restored = await apiPost(session, `${BASE_URL}/api/v1/versions/trash/restore`, entry)
+            expect(restored.status).toBe(200)
+            const file = await apiGet(session, `${BASE_URL}/api/v1/files/download?path=${encodeURIComponent(filename)}`)
+            expect(await file.text()).toBe('recycle bin integration test')
+        } finally {
+            await apiDelete(session, `${BASE_URL}/api/v1/files/entry`, { path: relativePath, force_delete: true })
+            await apiDelete(session, `${BASE_URL}/api/v1/versions/trash/entry`, entry)
         }
     })
 })

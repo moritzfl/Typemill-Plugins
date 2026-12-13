@@ -682,12 +682,17 @@ class versions extends Plugin
         if (!$forceDelete) {
             try {
                 $snapshotFiles = $store->createSnapshotFiles($item);
+                if (!$snapshotFiles) {
+                    throw new \RuntimeException('Missing page snapshot.');
+                }
                 $restorable = true;
             } catch (SnapshotTooLargeException $e) {
                 return $this->jsonResponse($response, [
                     'too_large' => true,
                     'message' => $e->getMessage() . ' It will be permanently deleted without a backup. Do you want to proceed?',
                 ], 409);
+            } catch (\RuntimeException $e) {
+                return $this->jsonResponse($response, ['message' => 'Could not back up all page files.'], 500);
             }
         }
 

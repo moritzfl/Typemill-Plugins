@@ -16,9 +16,9 @@ class VersionStore
     private TrashDownloadService $downloads;
     private VersionExportService $exports;
 
-    public function __construct()
+    public function __construct(?StorageWrapper $storage = null)
     {
-        $this->storage = new StorageWrapper('\Typemill\Models\Storage');
+        $this->storage = $storage ?? new StorageWrapper('\Typemill\Models\Storage');
         $this->diff = new LineDiff();
         $this->records = new VersionRecordRepository($this->storage, 'versions');
         $this->assetVersions = new AssetVersionStore($this->storage, $this->records, $this->diff);
@@ -508,6 +508,7 @@ class VersionStore
         }
 
         $operations = [];
+        $keys = [];
         foreach ($version['snapshot_files'] as $file) {
             $filePath = str_replace('\\', '/', (string) ($file['path'] ?? ''));
             if (!$this->isValidSnapshotPath($filePath)) {
@@ -515,21 +516,21 @@ class VersionStore
             }
 
             $location = $file['location'] ?? 'contentFolder';
-            if (isset($file['snapshot_path']) && file_exists($file['snapshot_path'])) {
-                $content = file_get_contents($file['snapshot_path']);
-                if ($content === false) {
-                    return ['success' => false, 'message' => 'A deleted snapshot could not be read from disk.'];
+            if (isset($file['snapshot_key'])) {
+                $key = $file['snapshot_key'];
+                if (isset($keys[$key])) {
+                    return ['success' => false, 'message' => "Shared snapshot for {$keys[$key]} and $location. Regenerate the image variants or recover them from a separate backup."];
                 }
-            } else {
-                $content = isset($file['content_base64']) ? base64_decode($file['content_base64'], true) : ($file['content'] ?? '');
-                if ($content === false) {
-                    return ['success' => false, 'message' => 'A deleted snapshot could not be decoded.'];
-                }
+                $keys[$key] = $location;
+            }
+            $content = $this->assetVersions->readSnapshotFileContent($file);
+            if ($content === null) {
+                return ['success' => false, 'message' => 'A deleted snapshot is missing, unreadable or damaged.'];
             }
 
-            $directory = dirname($filePath);
+            $directory = !empty($file['directory']) ? $filePath : dirname($filePath);
             $folder = ($directory !== '.' && $directory !== '') ? $directory : '';
-            $filename = basename($filePath);
+            $filename = !empty($file['directory']) ? null : basename($filePath);
 
             $operations[] = [
                 'location' => $location,
@@ -558,13 +559,12 @@ class VersionStore
                     ];
                 }
 
+                if ($operation['filename'] === null) {
+                    continue;
+                }
                 $previous = $this->readOccupiedBytes($location, $operation['folder'], $operation['filename']);
                 if ($previous === false) {
                     throw new \RuntimeException('Could not read the file that would be overwritten.');
-                }
-
-                if (!$this->storage->writeFile($location, $operation['folder'], $operation['filename'], $operation['content'])) {
-                    throw new \RuntimeException('Failed to write restored file.');
                 }
 
                 $writtenFiles[] = [
@@ -573,30 +573,24 @@ class VersionStore
                     'filename' => $operation['filename'],
                     'previous' => $previous,
                 ];
+                if (!$this->storage->writeFile($location, $operation['folder'], $operation['filename'], $operation['content'])
+                    || $this->readOccupiedBytes($location, $operation['folder'], $operation['filename']) !== $operation['content']) {
+                    throw new \RuntimeException('Failed to write restored file.');
+                }
+            }
+
+            $record['deleted'] = null;
+            if ($recordType === 'asset') {
+                $saved = $this->removeAssetVersion($recordId, $versionId, $record);
+            } else {
+                $saved = $this->records->savePageRecord($recordId, $record);
+            }
+            if (!$saved) {
+                throw new \RuntimeException('Failed to update recycle bin.');
             }
         } catch (\Throwable $e) {
             $this->rollbackRestoreFiles($writtenFiles, $createdDirectories);
             return ['success' => false, 'message' => 'Deleted version could not be restored completely.'];
-        }
-
-        $record['deleted'] = null;
-        if ($recordType === 'asset') {
-            // Asset versions only exist for trash restore; once restored the
-            // snapshot is redundant and invisible in the UI, so drop it instead
-            // of leaking snapshot files on disk forever.
-            $record['versions'] = array_values(array_filter(
-                $record['versions'],
-                static fn ($entry) => ($entry['id'] ?? null) !== $versionId
-            ));
-            $this->assetVersions->cleanupVersionSnapshots($recordId, $versionId);
-
-            if (empty($record['versions'])) {
-                $this->records->deleteTrashEntry($recordId, 'asset');
-            } else {
-                $this->records->saveAssetRecord($recordId, $record);
-            }
-        } else {
-            $this->records->savePageRecord($recordId, $record);
         }
 
         return ['success' => true];
@@ -607,6 +601,11 @@ class VersionStore
         return $this->records->deleteTrashEntry($recordId, $this->sanitizeRecordType($recordType));
     }
 
+    public function pruneAssetVersions(string $recordId, int $limit): void
+    {
+        $this->assetVersions->prune($recordId, $limit);
+    }
+
     /**
      * Undo a single asset trash snapshot (e.g. when the wrapped delete request
      * failed) without destroying older versions of the same record.
@@ -614,20 +613,26 @@ class VersionStore
     public function rollbackAssetTrashEntry(string $recordId, string $versionId, ?array $previousDeleted = null): void
     {
         $record = $this->records->loadAssetRecord($recordId);
+        $record['deleted'] = $previousDeleted;
+        if (!$this->removeAssetVersion($recordId, $versionId, $record)) {
+            error_log('[versions] Failed to roll back asset record ' . $recordId);
+        }
+    }
+
+    private function removeAssetVersion(string $recordId, string $versionId, array $record): bool
+    {
         $record['versions'] = array_values(array_filter(
             $record['versions'],
             static fn ($version) => ($version['id'] ?? null) !== $versionId
         ));
-        $this->assetVersions->cleanupVersionSnapshots($recordId, $versionId);
-        $record['deleted'] = $previousDeleted;
-
-        if (empty($record['versions']) && $previousDeleted === null) {
-            $this->records->deleteTrashEntry($recordId, 'asset');
-
-            return;
+        if (empty($record['versions']) && $record['deleted'] === null) {
+            return $this->records->deleteTrashEntry($recordId, 'asset');
         }
-
-        $this->records->saveAssetRecord($recordId, $record);
+        if (!$this->records->saveAssetRecord($recordId, $record)) {
+            return false;
+        }
+        $this->assetVersions->cleanupVersionSnapshots($recordId, $versionId);
+        return true;
     }
 
     public function emptyTrash(array $pluginSettings = []): array

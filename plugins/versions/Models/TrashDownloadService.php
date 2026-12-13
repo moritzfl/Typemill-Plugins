@@ -15,7 +15,8 @@ class TrashDownloadService
             return null;
         }
 
-        if ($recordType === 'asset') {
+        $folder = ($version['metadata']['element_type'] ?? $version['item_type'] ?? '') === 'folder';
+        if ($recordType === 'asset' && !$folder) {
             $assetFile = $this->assetVersions->selectPrimaryDownloadFile($downloadFiles, $version);
             if ($assetFile) {
                 $filename = basename($assetFile['path']);
@@ -28,7 +29,7 @@ class TrashDownloadService
             }
         }
 
-        if (count($downloadFiles) === 1) {
+        if (!$folder && count($downloadFiles) === 1) {
             $singleFile = $downloadFiles[0];
             $filename = basename($singleFile['path']);
 
@@ -45,15 +46,14 @@ class TrashDownloadService
             return null;
         }
 
-        $addedFiles = 0;
         foreach ($downloadFiles as $file) {
-            if ($zip->addFromString($file['path'], $file['content'])) {
-                $addedFiles++;
+            if (!$zip->addFromString($file['path'], $file['content'])) {
+                return null;
             }
         }
 
         $zipContent = $zip->finish();
-        if ($addedFiles === 0 || $zipContent === null) {
+        if ($zipContent === null) {
             return null;
         }
 

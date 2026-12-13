@@ -64,6 +64,7 @@ The **Entire history** archive is a **content backup**. It does not include Type
 | `versions/pages/` | Version history for active pages (always included). Deleted pages are included only when **Include recycle bin data** is checked. |
 | `versions/assets/` | Deleted asset records from the recycle bin (only when recycle bin is included) |
 | `versions/snapshots/` | Snapshot files used by the recycle bin (only when recycle bin is included) |
+| `data/siteblocks/` | Site Blocks library sources and footer placements, when present |
 | `manifest.json` | Export metadata (format version, selected media folders, recycle bin flag, file counts, timestamp) |
 
 Maximum export size is 200 MB. Very large sites may need to export in smaller parts or increase server limits.
@@ -90,9 +91,15 @@ Exports are for **backups**, moving to another server, or disaster recovery. The
    - `content/` → Typemill `content/`
    - `media/` → Typemill `media/`
    - `versions/` → Typemill `data/versions/` (merge `pages/`, `assets/`, and `snapshots/`)
+   - `data/siteblocks/` → Typemill `data/siteblocks/` (restore `blocks/` and `placements/` together)
 3. Start Typemill again. Your pages and media files are live immediately. For version timelines and recycle-bin entries, open **Versions** on a page or **System → Versions** and use **Compare & Restore** / **Restore** as usual.
 
 ZIP export uses PHP's `zip` extension when available; otherwise a built-in fallback is used. The **This page only** export is always a single JSON file and does not require ZIP support.
+
+Restore the ZIP with a current version of this plugin. Snapshot keys are relative to the installation;
+older absolute paths are resolved against the restored `versions/snapshots/` directory. If an old backup
+stored multiple image variants under one filename, recover the original from an independent backup and
+regenerate the variants. Restore refuses ambiguous or incomplete snapshots and keeps the entry for recovery.
 
 ## Configuration
 

@@ -52,15 +52,21 @@ class PageSnapshotService
             $relativePath = $pathWithoutType . '.' . $extension;
             $content = $this->storage->getFile('contentFolder', '', $relativePath);
             if ($content !== false) {
-                $files[] = [
-                    'location' => 'contentFolder',
-                    'path' => $relativePath,
-                    'content' => $content,
-                ];
+                $files[] = $this->snapshot($relativePath, $content);
+            } elseif ($this->storage->checkFile('contentFolder', '', $relativePath)) {
+                throw new \RuntimeException('Could not read a page file.');
             }
         }
 
         return $files;
+    }
+
+    private function snapshot(string $path, string $content): array
+    {
+        $payload = preg_match('//u', $content) === 1
+            ? ['content' => $content]
+            : ['content_base64' => base64_encode($content)];
+        return ['location' => 'contentFolder', 'path' => str_replace('\\', '/', $path)] + $payload;
     }
 
     private function doSnapshotFolderFiles(string $folderPath): array
@@ -92,17 +98,13 @@ class PageSnapshotService
             }
 
             $content = file_get_contents($file->getPathname());
-            if ($content === false) {
-                continue;
+            if ($content === false || strlen($content) !== $file->getSize()) {
+                throw new \RuntimeException('Could not read a file in the page folder.');
             }
 
             $totalBytes += strlen($content);
             $path = str_replace($basePath . DIRECTORY_SEPARATOR, '', $file->getPathname());
-            $files[] = [
-                'location' => 'contentFolder',
-                'path' => str_replace('\\', '/', $path),
-                'content' => $content,
-            ];
+            $files[] = $this->snapshot($path, $content);
         }
 
         return $files;

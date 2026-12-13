@@ -97,7 +97,11 @@ class VersionRecordRepository
 
         $folder = $recordType === 'asset' ? 'assets' : 'pages';
 
-        // Delete external snapshot files for this record
+        if (!$this->storage->deleteFile('dataFolder', $this->pluginName . DIRECTORY_SEPARATOR . $folder, $recordId . '.json')) {
+            return false;
+        }
+
+        // The metadata must no longer reference these files before we remove them.
         $snapshotBase = rtrim($this->storage->getFolderPath('dataFolder'), DIRECTORY_SEPARATOR)
             . DIRECTORY_SEPARATOR . $this->pluginName
             . DIRECTORY_SEPARATOR . 'snapshots'
@@ -106,7 +110,7 @@ class VersionRecordRepository
             $this->recursiveDeleteDir($snapshotBase);
         }
 
-        return $this->storage->deleteFile('dataFolder', $this->pluginName . DIRECTORY_SEPARATOR . $folder, $recordId . '.json');
+        return true;
     }
 
     private function recursiveDeleteDir(string $dir): void
@@ -146,15 +150,30 @@ class VersionRecordRepository
         }
 
         $raw = $this->storage->getFile('dataFolder', $this->pluginName . DIRECTORY_SEPARATOR . $folder, $recordId . '.json');
-        if (!$raw) {
+        if ($raw === false && !$this->storage->checkFile('dataFolder', $this->pluginName . DIRECTORY_SEPARATOR . $folder, $recordId . '.json')) {
             return $defaultRecord($recordId);
         }
 
-        $decoded = json_decode($raw, true);
-        if (!is_array($decoded)) {
-            error_log('[versions] Malformed record file for ID ' . $recordId . ' in folder ' . $folder . '; returning default.');
-            return $defaultRecord($recordId);
+        $decoded = json_decode((string) $raw, true);
+        if (!is_array($decoded['versions'] ?? null)) {
+            throw new \RuntimeException("Unreadable version history: $folder/$recordId.json");
         }
+
+        // Old exports contain absolute paths on the source server. Reconstruct
+        // their original (pre-location) layout under this installation instead.
+        foreach ($decoded['versions'] as &$version) {
+            if (empty($version['snapshot_files'])) {
+                continue;
+            }
+            foreach ($version['snapshot_files'] as &$file) {
+                if (isset($file['snapshot_path'])) {
+                    $file['snapshot_key'] = $recordId . '/' . $version['id'] . '/' . str_replace('\\', '/', $file['path']);
+                    unset($file['snapshot_path']);
+                }
+            }
+            unset($file);
+        }
+        unset($version);
 
         $fallback = $defaultRecord($recordId);
         foreach ($fallback as $key => $value) {
@@ -172,8 +191,25 @@ class VersionRecordRepository
             return false;
         }
 
-        $json = json_encode($record, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+        try {
+            $json = json_encode($record, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+        } catch (\JsonException $error) {
+            error_log('[versions] Cannot encode ' . $recordId . ': ' . $error->getMessage());
+            return false;
+        }
 
-        return (bool) $this->storage->writeFile('dataFolder', $this->pluginName . DIRECTORY_SEPARATOR . $folder, $recordId . '.json', $json);
+        $dir = $this->storage->getFolderPath('dataFolder', $this->pluginName . DIRECTORY_SEPARATOR . $folder);
+        if (!$dir || !is_dir($dir)) {
+            return false;
+        }
+        $target = rtrim($dir, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . $recordId . '.json';
+        $tmp = $target . '.' . bin2hex(random_bytes(8)) . '.tmp';
+        try {
+            return @file_put_contents($tmp, $json) === strlen($json) && @rename($tmp, $target);
+        } finally {
+            if (is_file($tmp)) {
+                unlink($tmp);
+            }
+        }
     }
 }

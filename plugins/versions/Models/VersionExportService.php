@@ -169,11 +169,10 @@ class VersionExportService
                     continue;
                 }
 
-                $json = json_encode($record, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
-                $zip->addFromString(
-                    'versions/pages/' . $this->sanitizeFilename($recordId) . '.json',
-                    $json
-                );
+                $json = json_encode($record, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+                if (!$zip->addFromString('versions/pages/' . $this->sanitizeFilename($recordId) . '.json', $json)) {
+                    return null;
+                }
                 $this->trackFileExport($stats, strlen($json));
                 $pageRecordsExported++;
             }
@@ -184,11 +183,10 @@ class VersionExportService
                     continue;
                 }
 
-                $json = json_encode($record, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
-                $zip->addFromString(
-                    'versions/assets/' . $this->sanitizeFilename($recordId) . '.json',
-                    $json
-                );
+                $json = json_encode($record, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+                if (!$zip->addFromString('versions/assets/' . $this->sanitizeFilename($recordId) . '.json', $json)) {
+                    return null;
+                }
                 $this->trackFileExport($stats, strlen($json));
                 $assetRecordsExported++;
             }
@@ -196,7 +194,7 @@ class VersionExportService
             if ($options->includeRecycleBin) {
                 $this->addSnapshotDirectoryToZip($zip, $storage, $stats);
             }
-        } catch (ExportTooLargeException $exception) {
+        } catch (\RuntimeException | \JsonException $exception) {
             error_log('[versions] Full export aborted: ' . $exception->getMessage());
 
             return null;
@@ -227,10 +225,10 @@ class VersionExportService
             'total_bytes' => $stats['bytes'],
         ];
 
-        $zip->addFromString(
-            'manifest.json',
-            json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES)
-        );
+        $json = json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+        if ($json === false || !$zip->addFromString('manifest.json', $json)) {
+            return null;
+        }
 
         $zipContent = $zip->finish();
         if ($zipContent === null) {
@@ -285,7 +283,7 @@ class VersionExportService
             }
 
             $absolutePath = $fileInfo->getPathname();
-            $relativePath = ltrim(str_replace($directory, '', $absolutePath), DIRECTORY_SEPARATOR);
+            $relativePath = ltrim(substr($absolutePath, strlen($directory)), DIRECTORY_SEPARATOR);
             $relativePath = str_replace('\\', '/', $relativePath);
 
             if ($this->shouldSkipExportPath($relativePath)) {
@@ -294,13 +292,23 @@ class VersionExportService
 
             $fileSize = $fileInfo->getSize();
             if ($fileSize === false) {
-                continue;
+                throw new \RuntimeException('Cannot determine export member size.');
             }
 
             $this->trackFileExport($stats, (int) $fileSize);
 
             $zipPath = $zipPrefix . '/' . $relativePath;
-            $zip->addFile($zipPath, $absolutePath);
+            // ZipArchive defers addFile reads until close. Capture library data
+            // while its shared lock is still held.
+            if (str_starts_with($zipPrefix, 'data/siteblocks/')) {
+                $data = file_get_contents($absolutePath);
+                $added = $data !== false && strlen($data) === $fileSize && $zip->addFromString($zipPath, $data);
+            } else {
+                $added = $zip->addFile($zipPath, $absolutePath);
+            }
+            if (!$added) {
+                throw new \RuntimeException('Could not archive ' . $zipPath);
+            }
         }
     }
 

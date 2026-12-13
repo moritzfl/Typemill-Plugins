@@ -34,86 +34,7 @@ class AssetVersionStore
             return ['success' => false, 'message' => 'Asset name is missing.'];
         }
 
-        $recordId = $this->resolveRecordId($assetType, $name);
-        $snapshotFiles = $this->createSnapshotFiles($assetType, $name, $recordId, $versionId);
-        if (empty($snapshotFiles)) {
-            return ['success' => false, 'message' => ucfirst($assetType) . ' not found.'];
-        }
-
-        $record = $this->records->loadAssetRecord($recordId);
-        $previousDeleted = $record['deleted'] ?? null;
-        $label = $this->resolveLabel($assetType);
-
-        $isoNow = gmdate('c');
-
-        $entry = [
-            'id' => $versionId,
-            'action' => 'delete',
-            'created_at' => $isoNow,
-            'updated_at' => $isoNow,
-            'username' => $username,
-            'user_label' => $userLabel,
-            'status' => null,
-            'item_type' => 'asset_' . $assetType,
-            'asset_type' => $assetType,
-            'title' => $name,
-            'url' => $this->resolveUrl($assetType, $name),
-            'path' => $this->resolveUrl($assetType, $name),
-            'path_without_type' => '',
-            'markdown' => '',
-            'metadata' => [
-                'asset_type' => $assetType,
-                'name' => $name,
-                'label' => $label,
-            ],
-            'snapshot_files' => $snapshotFiles,
-            'restorable' => true,
-            'deleted_snapshot' => true,
-        ];
-        $entry['previewable'] = $this->isVersionPreviewable($entry);
-
-        $record['versions'][] = $entry;
-        if (count($record['versions']) > $maxVersions) {
-            $dropped = array_slice($record['versions'], 0, count($record['versions']) - $maxVersions);
-            $record['versions'] = array_slice($record['versions'], -1 * $maxVersions);
-            foreach ($dropped as $droppedVersion) {
-                $this->cleanupVersionSnapshots($recordId, $droppedVersion['id']);
-            }
-        }
-
-        $record['asset'] = [
-            'record_id' => $recordId,
-            'asset_type' => $assetType,
-            'name' => $name,
-            'title' => $name,
-            'url' => $entry['url'],
-            'path' => $entry['path'],
-            'updated_at' => $isoNow,
-        ];
-
-        $record['deleted'] = [
-            'record_type' => 'asset',
-            'record_id' => $recordId,
-            'version_id' => $entry['id'],
-            'deleted_at' => $isoNow,
-            'username' => $username,
-            'user_label' => $entry['user_label'],
-            'title' => $entry['title'],
-            'url' => $entry['url'],
-            'path' => $entry['path'],
-            'item_type' => $entry['item_type'],
-            'asset_type' => $assetType,
-            'previewable' => $entry['previewable'],
-        ];
-
-        $this->records->saveAssetRecord($recordId, $record);
-
-        return [
-            'success' => true,
-            'record_id' => $recordId,
-            'version_id' => $entry['id'],
-            'previous_deleted' => $previousDeleted,
-        ];
+        return $this->capture($assetType, $name, $username, $maxVersions, $userLabel, $versionId);
     }
 
     public function storeMediaFilesDeletion(
@@ -124,31 +45,57 @@ class AssetVersionStore
         string $versionId
     ): array {
         $relativePath = $this->normalizeMediaFilesPath($relativePath);
-        if ($relativePath === null) {
+        if ($relativePath === null || $relativePath === '') {
             return ['success' => false, 'message' => 'Invalid path.'];
         }
 
-        $assetType = 'mediafiles';
-        $recordId = $this->resolveRecordId($assetType, $relativePath);
+        return $this->capture('mediafiles', $relativePath, $username, $maxVersions, $userLabel, $versionId);
+    }
 
+    private function capture(string $assetType, string $relativePath, string $username, int $maxVersions, string $userLabel, string $versionId): array
+    {
+        $recordId = $this->resolveRecordId($assetType, $relativePath);
+        $saved = false;
         try {
-            $snapshotFiles = $this->createMediaFilesSnapshots($relativePath, $recordId, $versionId);
+            $record = $this->records->loadAssetRecord($recordId);
+            $snapshotFiles = $assetType === 'image'
+                ? $this->snapshotImageFiles($relativePath, $recordId, $versionId)
+                : $this->createMediaFilesSnapshots($relativePath, $recordId, $versionId);
+            if (!$snapshotFiles) {
+                return ['success' => false, 'message' => 'File or folder not found.', 'status' => 404];
+            }
+            $previousDeleted = $record['deleted'] ?? null;
+            $record = $this->appendDeletion($record, $recordId, $versionId, $assetType, $relativePath, $username, $userLabel, $snapshotFiles);
+            $saved = $this->records->saveAssetRecord($recordId, $record);
+            if (!$saved) {
+                throw new \RuntimeException('Cannot persist asset record.');
+            }
+            return [
+                'success' => true,
+                'record_id' => $recordId,
+                'version_id' => $versionId,
+                'previous_deleted' => $previousDeleted,
+                'prune' => count($record['versions']) > $maxVersions ? $maxVersions : null,
+            ];
         } catch (SnapshotTooLargeException $exception) {
             throw $exception;
+        } catch (\RuntimeException $exception) {
+            error_log('[versions] ' . $exception->getMessage());
+            return ['success' => false, 'message' => 'Could not back up the complete asset.'];
+        } finally {
+            if (!$saved) {
+                $this->cleanupVersionSnapshots($recordId, $versionId);
+            }
         }
+    }
 
-        if (empty($snapshotFiles)) {
-            return ['success' => false, 'message' => 'File or folder not found.'];
-        }
-
+    private function appendDeletion(array $record, string $recordId, string $versionId, string $assetType, string $relativePath, string $username, string $userLabel, array $snapshotFiles): array
+    {
         $displayTitle = basename($relativePath) ?: $relativePath;
 
         $base = rtrim($this->storage->getFolderPath('fileFolder'), DIRECTORY_SEPARATOR);
         $absolute = $base . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $relativePath);
-        $elementType = is_dir($absolute) ? 'folder' : 'file';
-
-        $record = $this->records->loadAssetRecord($recordId);
-        $previousDeleted = $record['deleted'] ?? null;
+        $elementType = $assetType === 'mediafiles' && is_dir($absolute) ? 'folder' : 'file';
         $label = $this->resolveLabel($assetType);
         $isoNow = gmdate('c');
 
@@ -180,13 +127,6 @@ class AssetVersionStore
         $entry['previewable'] = $this->isVersionPreviewable($entry);
 
         $record['versions'][] = $entry;
-        if (count($record['versions']) > $maxVersions) {
-            $dropped = array_slice($record['versions'], 0, count($record['versions']) - $maxVersions);
-            $record['versions'] = array_slice($record['versions'], -1 * $maxVersions);
-            foreach ($dropped as $droppedVersion) {
-                $this->cleanupVersionSnapshots($recordId, $droppedVersion['id']);
-            }
-        }
 
         $record['asset'] = [
             'record_id' => $recordId,
@@ -213,14 +153,20 @@ class AssetVersionStore
             'previewable' => $entry['previewable'],
         ];
 
-        $this->records->saveAssetRecord($recordId, $record);
+        return $record;
+    }
 
-        return [
-            'success' => true,
-            'record_id' => $recordId,
-            'version_id' => $entry['id'],
-            'previous_deleted' => $previousDeleted,
-        ];
+    // Called only after the actual delete succeeded. Keep the prior entry intact
+    // until then, even when retention is one.
+    public function prune(string $recordId, int $limit): void
+    {
+        $record = $this->records->loadAssetRecord($recordId);
+        $dropped = array_splice($record['versions'], 0, max(0, count($record['versions']) - $limit));
+        if ($dropped && $this->records->saveAssetRecord($recordId, $record)) {
+            foreach ($dropped as $version) {
+                $this->cleanupVersionSnapshots($recordId, $version['id']);
+            }
+        }
     }
 
     public function listDeletedEntries(): array
@@ -344,19 +290,26 @@ class AssetVersionStore
     public function collectSnapshotContents(array $version): array
     {
         $downloadFiles = [];
+        $keys = [];
         foreach ($version['snapshot_files'] ?? [] as $file) {
             $path = ltrim(str_replace('\\', '/', (string) ($file['path'] ?? '')), '/');
-            if ($path === '') {
-                continue;
+            if ($path === '' || in_array('..', explode('/', $path), true)) {
+                return [];
+            }
+            if (isset($file['snapshot_key'])) {
+                if (isset($keys[$file['snapshot_key']])) {
+                    return [];
+                }
+                $keys[$file['snapshot_key']] = true;
             }
 
             $content = $this->readSnapshotFileContent($file);
             if ($content === null) {
-                continue;
+                return [];
             }
 
             $downloadFiles[] = [
-                'path' => $path,
+                'path' => $path . (!empty($file['directory']) ? '/' : ''),
                 'content' => $content,
                 'location' => $file['location'] ?? null,
             ];
@@ -474,12 +427,23 @@ class AssetVersionStore
         return \Plugins\preview\PreviewIntegration::trashPreviewResolver();
     }
 
-    private function readSnapshotFileContent(array $file): ?string
+    public function readSnapshotFileContent(array $file): ?string
     {
-        if (isset($file['snapshot_path']) && is_string($file['snapshot_path']) && file_exists($file['snapshot_path'])) {
-            $content = file_get_contents($file['snapshot_path']);
-
-            return $content === false ? null : $content;
+        if (!empty($file['directory'])) {
+            return '';
+        }
+        if (isset($file['snapshot_key'])) {
+            $key = $file['snapshot_key'];
+            if (!is_string($key) || !preg_match('~^[a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+/.+~D', $key)
+                || str_contains($key, '\\') || str_contains($key, "\0") || in_array('..', explode('/', $key), true)) {
+                return null;
+            }
+            $path = $this->getSnapshotBasePath() . '/' . $key;
+            $content = is_file($path) ? @file_get_contents($path) : false;
+            if ($content === false || (isset($file['sha256']) && hash('sha256', $content) !== $file['sha256'])) {
+                return null;
+            }
+            return $content;
         }
 
         if (isset($file['content_base64'])) {
@@ -497,19 +461,14 @@ class AssetVersionStore
 
     public function cleanupVersionSnapshots(string $recordId, string $versionId): void
     {
+        if (!preg_match('/^[a-zA-Z0-9_-]+$/D', $versionId) || !preg_match('/^[a-zA-Z0-9_-]+$/D', $recordId)) {
+            return;
+        }
         $dir = $this->getSnapshotBasePath() . DIRECTORY_SEPARATOR . $recordId . DIRECTORY_SEPARATOR . $versionId;
         if (is_dir($dir)) {
             $this->recursiveDeleteDir($dir);
+            @rmdir(dirname($dir));
         }
-    }
-
-    private function createSnapshotFiles(string $assetType, string $name, string $recordId, string $versionId): array
-    {
-        if ($assetType === 'image') {
-            return $this->snapshotImageFiles($name, $recordId, $versionId);
-        }
-
-        return $this->snapshotMediaFile($name, $recordId, $versionId);
     }
 
     private function createMediaFilesSnapshots(string $relativePath, string $recordId, string $versionId): array
@@ -521,7 +480,7 @@ class AssetVersionStore
         }
 
         if (is_file($absolute)) {
-            return $this->snapshotMediaFilesEntry($absolute, $relativePath, $recordId, $versionId);
+            return [$this->copyToSnapshot($absolute, $recordId, $versionId, 'fileFolder', $relativePath)];
         }
 
         if (!is_dir($absolute)) {
@@ -531,47 +490,27 @@ class AssetVersionStore
         return $this->snapshotMediaFilesDirectory($absolute, $relativePath, $recordId, $versionId);
     }
 
-    private function snapshotMediaFilesEntry(string $absolutePath, string $relativePath, string $recordId, string $versionId): array
-    {
-        $snapshotPath = $this->copyToSnapshot($absolutePath, $recordId, $versionId, $relativePath);
-        if ($snapshotPath !== null) {
-            return [[
-                'location' => 'fileFolder',
-                'path' => $relativePath,
-                'snapshot_path' => $snapshotPath,
-            ]];
-        }
-
-        $content = file_get_contents($absolutePath);
-        if ($content === false) {
-            return [];
-        }
-
-        return [[
-            'location' => 'fileFolder',
-            'path' => $relativePath,
-            'content_base64' => base64_encode($content),
-        ]];
-    }
-
     private function snapshotMediaFilesDirectory(string $absoluteDir, string $relativeDir, string $recordId, string $versionId): array
     {
         $snapshots = [];
         $fileCount = 0;
         $totalBytes = 0;
         $iterator = new \RecursiveIteratorIterator(
-            new \RecursiveDirectoryIterator($absoluteDir, \RecursiveDirectoryIterator::SKIP_DOTS)
+            new \RecursiveDirectoryIterator($absoluteDir, \RecursiveDirectoryIterator::SKIP_DOTS),
+            \RecursiveIteratorIterator::SELF_FIRST
         );
 
         foreach ($iterator as $fileInfo) {
-            if (!$fileInfo->isFile()) {
-                continue;
-            }
-
             $absolutePath = $fileInfo->getPathname();
             $subPath = ltrim(str_replace('\\', '/', substr($absolutePath, strlen($absoluteDir) + 1)), '/');
             $relativePath = $relativeDir === '' ? $subPath : $relativeDir . '/' . $subPath;
-            if ($this->normalizeMediaFilesPath($relativePath) === null) {
+            if ($fileInfo->isLink() || $this->normalizeMediaFilesPath($relativePath) === null) {
+                throw new \RuntimeException('Cannot snapshot this folder completely.');
+            }
+            if ($fileInfo->isDir()) {
+                if (!(new \FilesystemIterator($absolutePath))->valid()) {
+                    $snapshots[] = ['location' => 'fileFolder', 'path' => $relativePath, 'directory' => true];
+                }
                 continue;
             }
 
@@ -583,8 +522,8 @@ class AssetVersionStore
             }
 
             $fileSize = $fileInfo->getSize();
-            if ($fileSize === false) {
-                continue;
+            if ($fileSize === false || !$fileInfo->isFile()) {
+                throw new \RuntimeException('Cannot determine snapshot file size.');
             }
 
             $totalBytes += $fileSize;
@@ -594,13 +533,10 @@ class AssetVersionStore
                 );
             }
 
-            $entrySnapshots = $this->snapshotMediaFilesEntry($absolutePath, $relativePath, $recordId, $versionId);
-            if (!empty($entrySnapshots)) {
-                $snapshots = array_merge($snapshots, $entrySnapshots);
-            }
+            $snapshots[] = $this->copyToSnapshot($absolutePath, $recordId, $versionId, 'fileFolder', $relativePath);
         }
 
-        return $snapshots;
+        return $snapshots ?: [['location' => 'fileFolder', 'path' => $relativeDir, 'directory' => true]];
     }
 
     private function normalizeMediaFilesPath(string $path): ?string
@@ -620,35 +556,6 @@ class AssetVersionStore
         }
 
         return $path;
-    }
-
-    private function snapshotMediaFile(string $name, string $recordId, string $versionId): array
-    {
-        $srcPath = rtrim($this->storage->getFolderPath('fileFolder'), DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . $name;
-        if (!file_exists($srcPath)) {
-            return [];
-        }
-
-        $snapshotPath = $this->copyToSnapshot($srcPath, $recordId, $versionId, basename($name));
-        if ($snapshotPath !== null) {
-            return [[
-                'location' => 'fileFolder',
-                'path' => $name,
-                'snapshot_path' => $snapshotPath,
-            ]];
-        }
-
-        // Fallback for very small files or copy failures
-        $content = $this->storage->getFile('fileFolder', '', $name);
-        if ($content === false) {
-            return [];
-        }
-
-        return [[
-            'location' => 'fileFolder',
-            'path' => $name,
-            'content_base64' => base64_encode($content),
-        ]];
     }
 
     private function snapshotImageFiles(string $name, string $recordId, string $versionId): array
@@ -699,27 +606,7 @@ class AssetVersionStore
                 continue;
             }
 
-            $snapshotPath = $this->copyToSnapshot($srcPath, $recordId, $versionId, $filename);
-            if ($snapshotPath !== null) {
-                $snapshots[] = [
-                    'location' => $location,
-                    'path' => $filename,
-                    'snapshot_path' => $snapshotPath,
-                ];
-                continue;
-            }
-
-            // Fallback for small files or copy failures
-            $content = $this->storage->getFile($location, '', $filename);
-            if ($content === false) {
-                continue;
-            }
-
-            $snapshots[] = [
-                'location' => $location,
-                'path' => $filename,
-                'content_base64' => base64_encode($content),
-            ];
+            $snapshots[] = $this->copyToSnapshot($srcPath, $recordId, $versionId, $location, $filename);
         }
 
         return $snapshots;
@@ -746,25 +633,27 @@ class AssetVersionStore
         return rtrim($base, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'versions' . DIRECTORY_SEPARATOR . 'snapshots';
     }
 
-    private function copyToSnapshot(string $srcPath, string $recordId, string $versionId, string $relativePath): ?string
+    private function copyToSnapshot(string $srcPath, string $recordId, string $versionId, string $location, string $relativePath): array
     {
         $relativePath = str_replace('\\', '/', $relativePath);
-        if ($relativePath === '' || str_contains($relativePath, '..') || str_starts_with($relativePath, '/')) {
-            return null;
+        if ($relativePath === '' || in_array('..', explode('/', $relativePath), true) || str_starts_with($relativePath, '/') || is_link($srcPath)) {
+            throw new \RuntimeException('Invalid snapshot source.');
         }
 
-        $dir = $this->getSnapshotBasePath() . DIRECTORY_SEPARATOR . $recordId . DIRECTORY_SEPARATOR . $versionId;
-        $destPath = $dir . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $relativePath);
+        $key = "$recordId/$versionId/$location/$relativePath";
+        $destPath = $this->getSnapshotBasePath() . '/' . $key;
         $destDir = dirname($destPath);
-        if (!is_dir($destDir) && !mkdir($destDir, 0775, true)) {
-            return null;
+        if (!is_dir($destDir) && !@mkdir($destDir, 0775, true) && !is_dir($destDir)) {
+            throw new \RuntimeException('Cannot create snapshot directory.');
         }
 
-        if (!copy($srcPath, $destPath)) {
-            return null;
+        $digest = @hash_file('sha256', $srcPath);
+        if ($digest === false || !@copy($srcPath, $destPath) || @hash_file('sha256', $destPath) !== $digest) {
+            throw new \RuntimeException('Cannot verify snapshot copy.');
         }
 
-        return $destPath;
+        return ['location' => $location, 'path' => $relativePath, 'snapshot_key' => $key,
+            'size' => filesize($destPath), 'sha256' => $digest];
     }
 
     private function recursiveDeleteDir(string $dir): void

@@ -91,7 +91,7 @@ class TrashPreviewResolver
                 continue;
             }
 
-            $size = null;
+            $size = $file['size'] ?? null;
             if (isset($file['snapshot_path']) && is_string($file['snapshot_path']) && is_file($file['snapshot_path'])) {
                 $fileSize = filesize($file['snapshot_path']);
                 $size = $fileSize === false ? null : $fileSize;
