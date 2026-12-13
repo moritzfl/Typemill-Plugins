@@ -17,7 +17,7 @@ final class ContactInboxTest extends TestCase
     protected function setUp(): void
     {
         $this->dir = sys_get_temp_dir() . '/contact-' . bin2hex(random_bytes(6));
-        $this->inbox = new Inbox($this->dir);
+        $this->inbox = $this->open();
         $this->inbox->changeDestination('team', '', self::MAILBOX);
     }
 
@@ -25,7 +25,13 @@ final class ContactInboxTest extends TestCase
     {
         unset($this->inbox);
         unlink($this->dir . '/.inbox.sqlite');
+        if (is_file($this->dir . '/key')) { unlink($this->dir . '/key'); }
         rmdir($this->dir);
+    }
+
+    private function open(): Inbox
+    {
+        return new Inbox($this->dir, $this->dir . '/key');
     }
 
     private function receive(string $id, array $fields = self::FIELDS, string $ip = '192.0.2.1'): string
@@ -73,7 +79,7 @@ final class ContactInboxTest extends TestCase
     public function testSmtpOutageCannotLoseMessageOrLetAnotherWorkerSendItConcurrently(): void
     {
         $this->receive('first');
-        $other = new Inbox($this->dir);
+        $other = $this->open();
         $observed = [];
         $send = function ($row) use ($other, &$observed) {
             $observed[] = [$row['message'], $other->next(), $other->delete('first'),
@@ -117,5 +123,63 @@ final class ContactInboxTest extends TestCase
         $this->inbox->tick();
         self::assertSame('lost', $this->inbox->next());
         self::assertSame(['lost'], array_column($this->inbox->page(1, false)['rows'], 'id'));
+    }
+
+    public function testKeyLossAndReplacementFailClosedWithoutOverwritingStoredData(): void
+    {
+        $this->receive('stored');
+        $key = $this->dir . '/key';
+        $backup = file_get_contents($key);
+        $bytes = file_get_contents($this->dir . '/.inbox.sqlite');
+        foreach (['Renée', self::MAILBOX, 'a@example.org'] as $private) {
+            self::assertStringNotContainsString($private, $bytes);
+        }
+        unlink($key);
+        foreach ([null, random_bytes(32)] as $replacement) {
+            if ($replacement) { file_put_contents($key, $replacement); }
+            try {
+                $this->open();
+                self::fail('Inaccessible encrypted data was ignored');
+            } catch (\RuntimeException $e) {
+                self::assertSame($replacement !== null, file_exists($key));
+            }
+        }
+        file_put_contents($key, $backup);
+        self::assertSame('Renée', $this->open()->page(1, true)['rows'][0]['name']);
+    }
+
+    public function testSwappedCiphertextCannotBeReadOrForwardedAndDoesNotBlockTheQueue(): void
+    {
+        $this->receive('first');
+        $this->receive('second');
+        $db = new PDO('sqlite:' . $this->dir . '/.inbox.sqlite');
+        $db->exec("UPDATE messages SET payload = (SELECT payload FROM messages WHERE id = 'second') WHERE id = 'first'");
+        self::assertFalse($this->inbox->deliver('first', static fn () => null));
+        self::assertSame('second', $this->inbox->next());
+        $rows = array_column($this->inbox->page(1, false)['rows'], null, 'id');
+        self::assertTrue($rows['first']['unreadable']);
+        self::assertSame('Renée', $rows['second']['name']);
+        self::assertArrayNotHasKey('payload', $rows['first']);
+    }
+
+    public function testUpgradeEncryptsLegacyRowsAndPreservesRetryState(): void
+    {
+        unset($this->inbox);
+        $db = new PDO('sqlite:' . $this->dir . '/.inbox.sqlite');
+        $db->exec("DROP TABLE destinations; DROP TABLE messages; DROP TABLE meta;
+            CREATE TABLE destinations(target TEXT PRIMARY KEY, recipient TEXT);
+            INSERT INTO destinations VALUES ('team', 'old@example.org');
+            CREATE TABLE meta (id INTEGER PRIMARY KEY, salt TEXT, worker INTEGER);
+            CREATE TABLE messages (id TEXT, created INTEGER, target TEXT, recipient TEXT, name TEXT, email TEXT,
+                message TEXT, attempts INTEGER, error TEXT, due INTEGER, locked_until INTEGER, accepted INTEGER);
+            INSERT INTO messages VALUES ('before',1,'team','old@example.org','Ada','sender@example.org','Private note',3,'smtp',1,0,NULL);
+            PRAGMA user_version = 1");
+        $this->inbox = $this->open();
+        $row = $this->inbox->page(1, true)['rows'][0];
+        self::assertSame('Private note', $row['message']);
+        self::assertSame(3, $row['attempts']);
+        self::assertSame('old@example.org', $this->inbox->recipient('team'));
+        self::assertSame('before', $this->inbox->next());
+        self::assertStringNotContainsString('Private note', file_get_contents($this->dir . '/.inbox.sqlite'));
     }
 }

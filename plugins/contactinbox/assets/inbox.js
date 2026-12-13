@@ -55,7 +55,7 @@ const app = Vue.createApp({
                 this.now = Math.floor(Date.now() / 1000);
             } catch (error) {
                 this.error = error.response?.data?.error === 'storage'
-                    ? this.t('Inbox unavailable. Check PDO SQLite and storage permissions.')
+                    ? this.t('Inbox unavailable. Check the encryption key, sodium, PDO SQLite and storage permissions.')
                     : this.t('Could not confirm the result. Refresh to check the inbox.');
             } finally { this.busy = false; }
         },

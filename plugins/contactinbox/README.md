@@ -7,7 +7,7 @@ and an administrator can still read and answer the message.
 ## Set up
 
 1. Copy `contactinbox` into `plugins/` and activate **Contact Inbox**. Tested with
-   Typemill 2.29.0, PHP 8.5, PDO SQLite, mbstring, OpenSSL and the PHPMailer bundled
+   Typemill 2.29.0, PHP 8.5, PDO SQLite, sodium, mbstring, OpenSSL and the PHPMailer bundled
    with Typemill. Use HTTPS and a persistent local filesystem.
 2. In **System → Email**, configure Mail From, SMTP host, port and security.
    Choose **TLS/STARTTLS** (usually 587) or **SSL/TLS** (usually 465). Enable
@@ -70,12 +70,21 @@ original reference without queuing a second message.
 - Only administrators have the inbox permission by default. All destinations
   share that inbox. Public HTML and receipts contain no recipient addresses.
   Messages are plain text. No automatic reply is sent to the visitor.
-- The database is `data/contactinbox/.inbox.sqlite`. It holds private content
-  and destination addresses in cleartext. Keep `data/` and `settings/` blocked
+- The database is `data/contactinbox/.inbox.sqlite`. XChaCha20-Poly1305 encrypts
+  personal data, message content and recipient addresses, binding each record to
+  its ID and alias. The queue retains aliases, IDs, timings and status in cleartext.
+  Existing plaintext rows are migrated in one transaction on first open.
+  Keep `data/` and `settings/` blocked
   from HTTP access. To use a private directory outside the web root, set
   `TYPEMILL_CONTACTINBOX_DIR` to the same absolute directory for both web PHP and
   the worker **before setup**. Back up this database separately using SQLite's
   backup facility. It is not part of a Versions content export.
+- **Back up the key separately.** First use creates `settings/.contactinbox.key`
+  with restrictive permissions. Set `TYPEMILL_CONTACTINBOX_KEY_FILE` for web PHP
+  and CLI before setup to place it outside the web root. Restore the original key
+  alongside a database restore. A missing or wrong key blocks writes and reads;
+  lost keys cannot be recovered. Encryption protects a database copy, not a
+  compromised PHP host, mailboxes or older unencrypted backups.
 - Cleanup on new submissions and worker runs removes messages 30 days after
   SMTP acceptance. Pending messages remain until accepted or explicitly deleted.
   Deleting a message also cancels its pending notification. Include these

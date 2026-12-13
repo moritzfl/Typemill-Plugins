@@ -26,5 +26,7 @@ CHECK_THE_ALIAS_AND_EMAIL_ADDRESS_THE_ENTRY_MAY_HAVE_CHANGED: 'Prüfen Sie Alias
 NOTIFICATION_STILL_PENDING_OR_ALREADY_PROCESSED_CHECK_THE_MESSAGE_STATUS: 'Benachrichtigung noch ausstehend oder bereits verarbeitet. Prüfen Sie den Nachrichtenstatus.'
 TEST_FAILED_CHECK_SMTP_SETTINGS: 'Test fehlgeschlagen. Prüfen Sie die SMTP-Einstellungen.'
 ACCEPTED_BY_SMTP_CHECK_THE_DESTINATION_MAILBOX_FOR_THE_TEST: 'Vom SMTP-Server angenommen. Prüfen Sie das Zielpostfach auf die Testnachricht.'
-INBOX_UNAVAILABLE_CHECK_PDO_SQLITE_AND_STORAGE_PERMISSIONS: 'Postfach nicht verfügbar. Prüfen Sie PDO SQLite und die Schreibrechte.'
+INBOX_UNAVAILABLE_CHECK_THE_ENCRYPTION_KEY_SODIUM_PDO_SQLITE_AND_STORAGE_PERMISSIONS: 'Postfach nicht verfügbar. Prüfen Sie den Schlüssel, Sodium, PDO SQLite und die Schreibrechte.'
+CANNOT_DECRYPT_MESSAGE: Nachricht nicht entschlüsselbar
+CHECK_THE_INBOX_BACKUP_THIS_MESSAGE_FAILED_AUTHENTICATION: 'Prüfen Sie die Sicherung. Die Echtheit der Nachricht konnte nicht bestätigt werden.'
 COULD_NOT_CONFIRM_THE_RESULT_REFRESH_TO_CHECK_THE_INBOX: 'Keine Bestätigung erhalten. Aktualisieren Sie das Postfach.'

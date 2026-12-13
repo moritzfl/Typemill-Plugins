@@ -15,6 +15,8 @@ const settings = join(root, 'settings/settings.yaml')
 const secrets = join(root, 'settings/secrets.yaml')
 assert(!process.env.TYPEMILL_CONTACTINBOX_DIR, 'Run in the disposable Typemill test container with the default data directory')
 const inbox = join(root, 'data/contactinbox')
+assert(!process.env.TYPEMILL_CONTACTINBOX_KEY_FILE)
+const keyFile = join(root, 'settings/.contactinbox.key')
 const fixture = join(root, 'content/98-contact-fixture.md')
 const meta = join(root, 'content/98-contact-fixture.yaml')
 const ca = '/usr/local/share/ca-certificates/contactinbox-fixture.crt'
@@ -23,7 +25,7 @@ const user = join(root, `settings/users/${username}.yaml`)
 const password = randomBytes(16).toString('hex')
 const original = readFileSync(settings)
 const originalSecrets = existsSync(secrets) ? readFileSync(secrets) : null
-for (const path of [inbox, fixture, meta, user, ca]) assert(!existsSync(path), 'Fixture path already in use: ' + path)
+for (const path of [inbox, keyFile, fixture, meta, user, ca]) assert(!existsSync(path), 'Fixture path already in use: ' + path)
 const temp = mkdtempSync('/var/www/tests/contact-fixture-')
 const php = (code, input) => execFileSync('php', ['-r', `require '${root}/system/vendor/autoload.php'; ${code}`], { input })
 const sql = query => php(`(new PDO('sqlite:${inbox}/.inbox.sqlite'))->exec(stream_get_contents(STDIN));`, query)
@@ -150,7 +152,8 @@ try {
     await visit()
     assert.equal((await fetch(base + '/api/v1/contactinbox/state')).status, 401)
     const database = await fetch(base + '/data/contactinbox/.inbox.sqlite')
-    assert(!(await database.text()).includes('private-team@example.org'))
+    assert([403, 404].includes(database.status))
+    assert([403, 404].includes((await fetch(base + '/settings/.contactinbox.key')).status))
     const text = 'Grüße!\n<img src=x onerror=alert(1)>'
     const fill = async form => {
         await (await form.$('[name=user_name]')).type('Ada Test')
@@ -178,6 +181,8 @@ try {
     reject = true
     const saved = await post({ recipient: 'other@example.org' })
     assert.match(saved.reference, /^[0-9a-f]{24}$/)
+    const bytes = readFileSync(join(inbox, '.inbox.sqlite'))
+    for (const value of ['visitor@example.org', 'Ada Test', 'private-team@example.org', 'Grüße!']) assert(!bytes.includes(value))
     await (await team.$('button')).click()
     await visitor.waitForFunction(id => document.querySelector('.ci-form [role=status]').textContent.includes(id), {}, saved.reference)
     assert.equal(messages.length, 2, 'Retry after lost response delivered twice')
@@ -262,7 +267,7 @@ try {
     writeFileSync(settings, original)
     if (originalSecrets) writeFileSync(secrets, originalSecrets)
     else rmSync(secrets, { force: true })
-    for (const path of [user, fixture, meta, inbox, temp]) rmSync(path, { recursive: true, force: true })
+    for (const path of [user, fixture, meta, inbox, keyFile, temp]) rmSync(path, { recursive: true, force: true })
     clear()
     if (existsSync(ca)) {
         rmSync(ca)

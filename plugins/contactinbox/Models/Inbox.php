@@ -11,8 +11,9 @@ final class Inbox
     public const FILE = '.inbox.sqlite';
 
     private PDO $db;
+    private Vault $vault;
 
-    public function __construct(string $directory)
+    public function __construct(string $directory, ?string $keyFile = null)
     {
         if (!is_dir($directory) && !@mkdir($directory, 0700, true) && !is_dir($directory)) {
             throw new RuntimeException('Cannot create inbox.');
@@ -24,24 +25,55 @@ final class Inbox
             PDO::ATTR_TIMEOUT => 5,
         ]);
         $this->db->exec('PRAGMA synchronous = FULL; PRAGMA secure_delete = ON');
-        if (!$this->db->query('PRAGMA user_version')->fetchColumn()) {
+        $keyFile ??= getenv('TYPEMILL_CONTACTINBOX_KEY_FILE') ?: dirname(__DIR__, 3) . '/settings/.contactinbox.key';
+        if ($this->query('PRAGMA user_version')->fetchColumn() < 2) {
             @chmod($file, 0600);
-            $this->db->exec('
-                CREATE TABLE IF NOT EXISTS destinations (target TEXT PRIMARY KEY, recipient TEXT NOT NULL);
-                CREATE TABLE IF NOT EXISTS messages (
-                    id TEXT PRIMARY KEY, created INTEGER NOT NULL, target TEXT NOT NULL, recipient TEXT NOT NULL,
-                    name TEXT NOT NULL, email TEXT NOT NULL, message TEXT NOT NULL,
-                    attempts INTEGER NOT NULL DEFAULT 0, error TEXT, due INTEGER NOT NULL,
-                    locked_until INTEGER NOT NULL DEFAULT 0, accepted INTEGER
-                );
-                CREATE INDEX IF NOT EXISTS queue ON messages(due) WHERE accepted IS NULL;
-                CREATE INDEX IF NOT EXISTS received ON messages(created);
-                CREATE TABLE IF NOT EXISTS receipts (id TEXT PRIMARY KEY, created INTEGER NOT NULL, source TEXT);
-                CREATE TABLE IF NOT EXISTS meta (id INTEGER PRIMARY KEY, salt TEXT NOT NULL, worker INTEGER);
-                INSERT OR IGNORE INTO meta(id, salt) VALUES (1, hex(randomblob(32)));
-                PRAGMA user_version = 1;
-            ');
+            $this->transaction(function () use ($keyFile) {
+                $version = $this->query('PRAGMA user_version')->fetchColumn();
+                if ($version >= 2) { return; }
+                $this->vault = new Vault($keyFile, true);
+                $this->initialize($version);
+            });
         }
+        $this->vault ??= new Vault($keyFile, false);
+        // Verify even an empty inbox. Never accept submissions with a replacement key.
+        $this->vault->open('key-check', $this->query('SELECT key_check FROM meta WHERE id = 1')->fetchColumn());
+    }
+
+    private function initialize(int $version): void
+    {
+        if ($version === 1) {
+            $this->db->exec('ALTER TABLE messages RENAME TO old_messages;
+                ALTER TABLE destinations RENAME TO old_destinations;
+                ALTER TABLE meta ADD COLUMN key_check TEXT');
+        }
+        $this->db->exec('
+            CREATE TABLE destinations (target TEXT PRIMARY KEY, payload TEXT NOT NULL);
+            CREATE TABLE messages (
+                id TEXT PRIMARY KEY, created INTEGER NOT NULL, target TEXT NOT NULL, payload TEXT NOT NULL,
+                attempts INTEGER NOT NULL DEFAULT 0, error TEXT, due INTEGER NOT NULL,
+                locked_until INTEGER NOT NULL DEFAULT 0, accepted INTEGER
+            );
+            CREATE TABLE IF NOT EXISTS receipts (id TEXT PRIMARY KEY, created INTEGER NOT NULL, source TEXT);
+            CREATE TABLE IF NOT EXISTS meta (id INTEGER PRIMARY KEY, salt TEXT NOT NULL, worker INTEGER, key_check TEXT);
+            INSERT OR IGNORE INTO meta(id, salt) VALUES (1, hex(randomblob(32)));
+        ');
+        $this->query('UPDATE meta SET key_check = ?', [$this->vault->seal('key-check', [])]);
+        if ($version === 1) {
+            foreach ($this->query('SELECT * FROM old_destinations') as $row) {
+                $this->storeDestination($row['target'], $row['recipient']);
+            }
+            foreach ($this->query('SELECT * FROM old_messages') as $row) {
+                $data = array_intersect_key($row, array_flip(['recipient', 'name', 'email', 'message']));
+                $payload = $this->vault->seal("message:$row[id]:$row[target]", $data);
+                $this->query('INSERT INTO messages VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                    [$row['id'], $row['created'], $row['target'], $payload, $row['attempts'], $row['error'],
+                        $row['due'], $row['locked_until'], $row['accepted']]);
+            }
+            $this->db->exec('DROP TABLE old_messages; DROP TABLE old_destinations');
+        }
+        $this->db->exec('CREATE INDEX queue ON messages(due) WHERE accepted IS NULL;
+            CREATE INDEX received ON messages(created); PRAGMA user_version = 2');
     }
 
     private function query(string $sql, array $params = []): \PDOStatement
@@ -68,12 +100,23 @@ final class Inbox
 
     public function destinations(): array
     {
-        return $this->query('SELECT target, recipient FROM destinations ORDER BY target')->fetchAll(PDO::FETCH_KEY_PAIR);
+        $addresses = [];
+        foreach ($this->query('SELECT * FROM destinations ORDER BY target') as $row) {
+            $addresses[$row['target']] = $this->vault->open('destination:' . $row['target'], $row['payload'])['recipient'];
+        }
+        return $addresses;
     }
 
     public function recipient(string $target): ?string
     {
-        return $this->query('SELECT recipient FROM destinations WHERE target = ?', [$target])->fetchColumn() ?: null;
+        $payload = $this->query('SELECT payload FROM destinations WHERE target = ?', [$target])->fetchColumn();
+        return $payload ? $this->vault->open('destination:' . $target, $payload)['recipient'] : null;
+    }
+
+    private function storeDestination(string $target, string $recipient): void
+    {
+        $this->query('INSERT OR REPLACE INTO destinations VALUES (?, ?)',
+            [$target, $this->vault->seal('destination:' . $target, ['recipient' => $recipient])]);
     }
 
     public function changeDestination(string $target, string $previous, string $recipient): bool
@@ -81,23 +124,25 @@ final class Inbox
         if (!Submission::validTarget($target) || ($recipient !== '' && !Submission::validAddress($recipient))) {
             return false;
         }
-        if ($recipient === '') {
-            return $this->query('DELETE FROM destinations WHERE target = ? AND recipient = ?', [$target, $previous])->rowCount() === 1;
-        }
-        if ($previous === '') {
-            return $this->query('INSERT OR IGNORE INTO destinations VALUES (?, ?)', [$target, $recipient])->rowCount() === 1;
-        }
-        return $this->query('UPDATE destinations SET recipient = ? WHERE target = ? AND recipient = ?',
-            [$recipient, $target, $previous])->rowCount() === 1;
+        return $this->transaction(function () use ($target, $previous, $recipient) {
+            if (($this->recipient($target) ?? '') !== $previous) { return false; }
+            if ($recipient === '') {
+                return $this->query('DELETE FROM destinations WHERE target = ?', [$target])->rowCount() === 1;
+            }
+            $this->storeDestination($target, $recipient);
+            return true;
+        });
     }
 
     public function receive(string $id, string $target, string $recipient, array $fields, string $ip): string
     {
         return $this->transaction(function () use ($id, $target, $recipient, $fields, $ip) {
             if ($this->recipient($target) !== $recipient) { return 'expired'; }
-            $previous = $this->query('SELECT target, recipient, name, email, message FROM messages WHERE id = ?', [$id])->fetch();
+            $previous = $this->query('SELECT target, payload FROM messages WHERE id = ?', [$id])->fetch();
+            $data = ['recipient' => $recipient] + $fields;
             if ($previous) {
-                return $previous === ['target' => $target, 'recipient' => $recipient] + $fields ? 'duplicate' : 'expired';
+                return $previous['target'] === $target && $this->vault->open("message:$id:$target", $previous['payload']) === $data
+                    ? 'duplicate' : 'expired';
             }
             // A deleted message must not reappear on a browser refresh.
             if ($this->query('SELECT 1 FROM receipts WHERE id = ?', [$id])->fetchColumn()) { return 'expired'; }
@@ -108,9 +153,8 @@ final class Inbox
                 [$source])->fetch();
             if ($counts['client'] >= 5 || $counts['total'] >= 100) { return 'limited'; }
             $this->query('INSERT INTO receipts VALUES (?, ?, ?)', [$id, $now, $source]);
-            $this->query('INSERT INTO messages(id, created, target, recipient, name, email, message, due)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-                [$id, $now, $target, $recipient, $fields['name'], $fields['email'], $fields['message'], $now]);
+            $this->query('INSERT INTO messages(id, created, target, payload, due) VALUES (?, ?, ?, ?, ?)',
+                [$id, $now, $target, $this->vault->seal("message:$id:$target", $data), $now]);
             return 'received';
         });
     }
@@ -141,6 +185,15 @@ final class Inbox
         $page = max(1, min($pages, $page));
         $rows = $this->query("SELECT * FROM messages $where ORDER BY created DESC, rowid DESC LIMIT 20 OFFSET ?",
             [($page - 1) * 20])->fetchAll();
+        foreach ($rows as &$row) {
+            try {
+                $row += $this->vault->open("message:$row[id]:$row[target]", $row['payload']);
+            } catch (RuntimeException $e) {
+                $row['unreadable'] = true;
+            }
+            unset($row['payload']);
+        }
+        unset($row);
         return ['rows' => $rows, 'page' => $page, 'pages' => $pages, 'pending' => $this->pending(),
             'destinations' => (object) $this->destinations(), 'worker' => $this->query('SELECT worker FROM meta')->fetchColumn()];
     }
@@ -167,18 +220,27 @@ final class Inbox
             $row = $this->query('SELECT * FROM messages WHERE id = ? AND accepted IS NULL AND locked_until <= ?',
                 [$id, $now])->fetch();
             if (!$row || ($retryTo === null && $row['due'] > $now)) { return null; }
+            $context = "message:$id:$row[target]";
+            try {
+                $data = $this->vault->open($context, $row['payload']);
+            } catch (RuntimeException $e) {
+                $this->query("UPDATE messages SET error = 'unreadable', due = ? WHERE id = ?", [$now + 21600, $id]);
+                return null;
+            }
             $current = $this->recipient($row['target']);
             if ($retryTo !== null) {
                 if ($retryTo !== $current) { return null; }
-                $row['recipient'] = $retryTo;
-            } elseif ($current !== $row['recipient']) {
+                $data['recipient'] = $retryTo;
+                $row['payload'] = $this->vault->seal($context, $data);
+            } elseif ($current !== $data['recipient']) {
                 $this->query("UPDATE messages SET error = 'destination', due = ? WHERE id = ?", [$now + 21600, $id]);
                 return null;
             }
             $row['attempts']++;
-            $this->query('UPDATE messages SET locked_until = ?, attempts = ?, recipient = ? WHERE id = ?',
-                [$now + 300, $row['attempts'], $row['recipient'], $id]);
-            return $row;
+            $this->query('UPDATE messages SET locked_until = ?, attempts = ?, payload = ? WHERE id = ?',
+                [$now + 300, $row['attempts'], $row['payload'], $id]);
+            unset($row['payload']);
+            return $row + $data;
         });
         if (!$row) { return false; }
 

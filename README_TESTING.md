@@ -28,7 +28,7 @@ npm run test:php
 #### Option B: locally, without Docker
 
 The test suite ships with a `StorageWrapper` stub so it can run without a Typemill checkout.
-You need PHP 8.2+ with the `zip`, `mbstring` and `pdo_sqlite` extensions and Composer available locally.
+You need PHP 8.2+ with the `zip`, `mbstring`, `sodium` and `pdo_sqlite` extensions and Composer available locally.
 
 **First-time setup** (installs PHPUnit into `tests/php/vendor/`):
 

@@ -49,23 +49,24 @@
         <details v-for="row in state.rows" :key="row.id" class="ci-row">
             <summary>
                 <span class="ci-line">
-                    <strong>{{ row.name }}</strong>
+                    <strong>{{ row.unreadable ? t('Cannot decrypt message') : row.name }}</strong>
                     <span :class="row.accepted ? 'ci-ok' : 'ci-pending'">{{ delivery(row) }}</span>
                 </span>
                 <span class="ci-muted">{{ row.target }} · {{ date(row.created) }} · {{ row.id }}</span>
             </summary>
             <div class="ci-body">
-                <p>{{ row.email }} → {{ row.recipient }}</p>
+                <p v-if="row.unreadable" role="alert">{{ t('Check the inbox backup. This message failed authentication.') }}</p>
+                <p v-else>{{ row.email }} → {{ row.recipient }}</p>
                 <p class="ci-message">{{ row.message }}</p>
                 <p class="ci-muted">{{ t('Attempts') }}: {{ row.attempts }}
                     <template v-if="row.accepted"> · {{ t('Accepted by SMTP') }}: {{ date(row.accepted) }}</template>
                     <template v-else-if="!changed(row)"> · {{ t('Next attempt from') }}: {{ date(Math.max(row.due, row.locked_until)) }}</template>
                 </p>
-                <p v-if="!row.accepted && changed(row)" class="ci-notice ci-warning">
+                <p v-if="!row.unreadable && !row.accepted && changed(row)" class="ci-notice ci-warning">
                     {{ t('Destination changed or removed. Automatic sending is paused.') }}
                 </p>
                 <div class="ci-actions">
-                    <button class="ci-primary" v-if="!row.accepted && state.destinations[row.target]"
+                    <button class="ci-primary" v-if="!row.unreadable && !row.accepted && state.destinations[row.target]"
                         :disabled="busy || row.locked_until > now" @click="retry(row)">{{ t('Retry now') }}</button>
                     <button :disabled="busy || row.locked_until > now" @click="discard(row)">{{ t('Delete') }}</button>
                 </div>
