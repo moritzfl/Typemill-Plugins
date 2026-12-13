@@ -1,46 +1,78 @@
 <svg xmlns="http://www.w3.org/2000/svg" class="ct-shuttle" viewBox="0 0 400 420" fill="none" aria-hidden="true" focusable="false">
   <defs>
-    <g id="ct-shuttle-feather">
-      <path d="M-16-228Q-17-232-13-234Q0-242 13-234Q17-232 16-228C16-184 14-129 10-94C8-78 2-61 0-56C-2-61-8-78-10-94C-14-129-16-184-16-228Z" fill="currentColor"/>
-      <path d="M0-232V-56" stroke="#90a59a" stroke-width="1.2" stroke-linecap="round"/>
-      <path d="M-13-213Q-8-208 0-204M0-196Q8-200 13-206M-12-188Q-7-182 0-179M0-171Q7-175 11-180M-10-162Q-6-157 0-153M0-145Q6-149 9-154M-9-137Q-5-131 0-128M0-120Q5-124 8-129M-7-112Q-4-107 0-104" stroke="#b2c2b2" stroke-opacity=".8" stroke-width="1" stroke-linecap="round"/>
-      <path d="M0-60V0" stroke="#edf0dc" stroke-width="2" stroke-linecap="round"/>
-    </g>
-    <linearGradient id="ct-shuttle-cork" x1="136" y1="315" x2="225" y2="336" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#fffff5"/>
-      <stop offset=".5" stop-color="#edeedc"/>
-      <stop offset="1" stop-color="#bbc9b5"/>
+    <linearGradient id="ct-shuttle-inside" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#c5d6cd"/>
+      <stop offset=".46" stop-color="#758f89"/>
+      <stop offset="1" stop-color="#a1b6ab"/>
     </linearGradient>
+    <linearGradient id="ct-shuttle-barbs">
+      <stop stop-color="#486867" stop-opacity=".28"/>
+      <stop offset="1" stop-color="#66877e" stop-opacity=".04"/>
+    </linearGradient>
+    <g id="ct-shuttle-feather">
+      <path d="M-26 9Q-25 3-10 1Q11-2 23 6Q26 8 25 15L22 48L16 57L22 51Q19 89 13 113Q8 135 0 148Q-11 138-16 109L-21 73L-14 81L-21 70Z"/>
+      <path d="M0 .2Q-4 60 0 148Q-11 138-16 109L-21 73L-14 81L-21 70L-26 9Q-25 3-10 1Z" fill="url(#ct-shuttle-barbs)"/>
+      <path d="M-22 13Q-16 24-1 35M0 29Q14 20 20 10M-21 26Q-16 37-1 49M0 42Q13 32 21 20M-20 41Q-12 54-1 63M0 55Q12 46 20 33M-18 55Q-11 68-1 77M0 69Q12 58 17 48M-16 71Q-9 83-1 92M0 84Q10 75 17 61M-15 86Q-8 99-1 107M0 99Q10 87 15 75M-13 101Q-8 113-1 122M0 114Q9 101 13 90M-9 119L-1 134M0 129Q7 119 11 107" fill="none" stroke="#637f73" stroke-opacity=".2" stroke-linecap="round"/>
+      <path d="M0 5Q-4 60-1.6 146H1.5Q-2 62 0 5" fill="#627f75" opacity=".55"/>
+      <path d="M.6 8Q-1.5 60 .6 146" fill="none" stroke="#fffef0" stroke-opacity=".7" stroke-width="1.2"/>
+    </g>
+    <radialGradient id="ct-shuttle-cork" cx=".23" cy=".32" r=".82">
+      <stop stop-color="#fffff7"/>
+      <stop offset=".42" stop-color="#f8f8e9"/>
+      <stop offset=".82" stop-color="#c5d2c2"/>
+      <stop offset="1" stop-color="#95aea6"/>
+    </radialGradient>
+    <linearGradient id="ct-shuttle-rim">
+      <stop stop-color="#fff" stop-opacity=".05"/>
+      <stop offset=".18" stop-color="#fff" stop-opacity=".42"/>
+      <stop offset=".45" stop-color="#fff" stop-opacity="0"/>
+      <stop offset="1" stop-color="#183937" stop-opacity=".35"/>
+    </linearGradient>
+    <path id="ct-shuttle-laces" d="M-51 169a51 16.8 0 0 0 102 0M-43 192a43 14.2 0 0 0 86 0"/>
+    <path id="ct-shuttle-band" d="M-44 216a44 14.5 0 0 0 88 0v15a44 14.5 0 0 1-88 0Z"/>
   </defs>
-  <g transform="translate(20 5) rotate(26 180 200)">
-    <g transform="translate(180 280)" color="#b4c9bf">
-      <use href="#ct-shuttle-feather" transform="translate(-26 -4) rotate(-15) scale(.8 .97)"/>
-      <use href="#ct-shuttle-feather" transform="translate(-17 -6) rotate(-10) scale(.8 .97)"/>
-      <use href="#ct-shuttle-feather" transform="translate(-9 -7) rotate(-5) scale(.8 .97)"/>
-      <use href="#ct-shuttle-feather" transform="translate(0 -8) scale(.8 .97)"/>
-      <use href="#ct-shuttle-feather" transform="translate(9 -7) rotate(5) scale(.8 .97)"/>
-      <use href="#ct-shuttle-feather" transform="translate(17 -6) rotate(10) scale(.8 .97)"/>
-      <use href="#ct-shuttle-feather" transform="translate(26 -4) rotate(15) scale(.8 .97)"/>
+  <!-- Sixteen feathers around a cone, viewed into the open end.
+       The mouth, ties and cork share the same 0.33 ellipse ratio. -->
+  <g transform="translate(256 94) rotate(26)">
+    <path d="M-44 216V254a44 44 0 0 0 88 0V216Z" fill="url(#ct-shuttle-cork)"/>
+    <path d="M-37 241v13q0 17 14 29" stroke="#fffef4" stroke-width="3" stroke-linecap="round"/>
+    <ellipse cy="216" rx="44" ry="14.5" fill="#b9c9b8"/>
+    <ellipse cy="216" rx="39" ry="11.5" fill="url(#ct-shuttle-inside)"/>
+
+    <!-- Far side of the skirt, seen through the mouth and between the quills. -->
+    <g stroke="#91aaa1" stroke-linecap="round">
+      <path d="M-51 169a51 16.8 0 0 1 102 0M-43 192a43 14.2 0 0 1 86 0" stroke-width="4"/>
+      <path d="M-61.7 121.6L-32.7 214.6M-49.6 114.3L-26.3 210.7M-29.9 109L-15.8 208M-5.6 106.7L-3 206.7M19.5 107.6L10.3 207.2M41.6 111.6L22.1 209.3M57.4 118.1L30.4 212.8M64.5 126.1L34.2 217" stroke-width="2.8"/>
     </g>
-    <g transform="translate(180 280)">
-      <use href="#ct-shuttle-feather" transform="translate(-30 0) rotate(-17) scale(.85 1)" color="#dce6db"/>
-      <use href="#ct-shuttle-feather" transform="translate(-23 0) rotate(-12.75) scale(.85 1)" color="#f2f3e7"/>
-      <use href="#ct-shuttle-feather" transform="translate(-15 0) rotate(-8.5) scale(.85 1)" color="#fffff5"/>
-      <use href="#ct-shuttle-feather" transform="translate(-8 0) rotate(-4.25) scale(.85 1)" color="#f2f3e7"/>
-      <use href="#ct-shuttle-feather" transform="scale(.85 1)" color="#fffff5"/>
-      <use href="#ct-shuttle-feather" transform="translate(8 0) rotate(4.25) scale(.85 1)" color="#f2f3e7"/>
-      <use href="#ct-shuttle-feather" transform="translate(15 0) rotate(8.5) scale(.85 1)" color="#fffff5"/>
-      <use href="#ct-shuttle-feather" transform="translate(23 0) rotate(12.75) scale(.85 1)" color="#f2f3e7"/>
-      <use href="#ct-shuttle-feather" transform="translate(30 0) rotate(17) scale(.85 1)" color="#dce6db"/>
+    <g fill="url(#ct-shuttle-inside)">
+      <use href="#ct-shuttle-feather" transform="matrix(-.301 .315 .322 1.034 -103 -10.7)"/>
+      <use href="#ct-shuttle-feather" transform="matrix(-.643 .253 .259 1.072 -82.7 -22.9)"/>
+      <use href="#ct-shuttle-feather" transform="matrix(-.887 .152 .156 1.099 -49.9 -31.6)"/>
+      <use href="#ct-shuttle-feather" transform="matrix(-.996 .029 .029 1.111 -9.4 -35.5)"/>
+      <use href="#ct-shuttle-feather" transform="matrix(-.954 -.099 -.102 1.106 32.5 -34)"/>
+      <use href="#ct-shuttle-feather" transform="matrix(-.766 -.212 -.217 1.085 69.4 -27.3)"/>
+      <use href="#ct-shuttle-feather" transform="matrix(-.462 -.293 -.3 1.051 95.8 -16.5)"/>
+      <use href="#ct-shuttle-feather" transform="matrix(-.087 -.329 -.337 1.01 107.6 -3.1)"/>
     </g>
+
+    <path d="M-57.7 146L-34.2 219" stroke="#dce6db" stroke-width="3" stroke-linecap="round"/>
+    <path d="M-57.4 137.9L-30.4 223.2M-41.6 144.4L-22.1 226.7M-19.5 148.4L-10.3 228.8M5.6 149.3L3 229.3M29.9 147L15.8 228M49.6 141.7L26.3 225.3M61.7 134.4L32.7 221.4" stroke="#f3f5e6" stroke-width="3.2" stroke-linecap="round"/>
+    <use href="#ct-shuttle-feather" transform="matrix(.301 -.315 -.322 .966 103 10.7)" fill="#bdcec5"/>
+    <use href="#ct-shuttle-feather" transform="matrix(.643 -.253 -.259 .928 82.7 22.9)" fill="#d7e1d5"/>
+    <use href="#ct-shuttle-feather" transform="matrix(.887 -.152 -.156 .901 49.9 31.6)" fill="#ecf0e2"/>
+    <use href="#ct-shuttle-feather" transform="matrix(.996 -.029 -.029 .889 9.4 35.5)" fill="#fcfdef"/>
+    <use href="#ct-shuttle-feather" transform="matrix(.954 .099 .102 .894 -32.5 34)" fill="#fffff5"/>
+    <use href="#ct-shuttle-feather" transform="matrix(.766 .212 .217 .915 -69.4 27.3)" fill="#fffff5"/>
+    <use href="#ct-shuttle-feather" transform="matrix(.462 .293 .3 .949 -95.8 16.5)" fill="#f3f5e7"/>
+    <use href="#ct-shuttle-feather" transform="matrix(.29 .13 .305 .966 -102.9 5)" fill="#dce6db"/>
+
     <g stroke-linecap="round">
-      <path d="M134 240Q180 254 226 240M143 260Q180 270 217 260" stroke="#78988d" stroke-width="5"/>
-      <path d="M134 238Q180 252 226 238M143 258Q180 268 217 258" stroke="#eef3df" stroke-width="2.5"/>
-      <path d="M134 240Q180 254 226 240M143 260Q180 270 217 260" stroke="#c0cfbd" stroke-width="1.5" stroke-dasharray="1 5"/>
+      <use href="#ct-shuttle-laces" stroke="#78988d" stroke-width="5.5"/>
+      <use href="#ct-shuttle-laces" y="-1" stroke="#fbfbe7" stroke-width="3.5"/>
+      <use href="#ct-shuttle-laces" stroke="#c0cfbd" stroke-width="2" stroke-dasharray="1 5"/>
     </g>
-    <path d="M136 283H224V313C224 338 204 358 180 358S136 338 136 313Z" fill="url(#ct-shuttle-cork)"/>
-    <path d="M145 299v12c0 18 8 30 21 37" stroke="#fffef1" stroke-width="3" stroke-linecap="round"/>
-    <path d="M135 277Q180 270 225 277L224 294Q180 287 136 294Z" fill="var(--ct-accent, #d5ef57)"/>
-    <path d="M136 294Q180 287 224 294" stroke="#728e67" stroke-width="2"/>
+    <use href="#ct-shuttle-band" fill="var(--ct-accent, #d5ef57)"/>
+    <use href="#ct-shuttle-band" fill="url(#ct-shuttle-rim)"/>
+    <path d="M-44 231a44 14.5 0 0 0 88 0" stroke="#657666" stroke-width="2"/>
   </g>
 </svg>
