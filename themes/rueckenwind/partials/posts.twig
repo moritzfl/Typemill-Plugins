@@ -1,9 +1,4 @@
-{% set pagesize = 10 %}
-{% set pages = (item.folderContent|length / pagesize)|round(0, 'ceil') %}
-{# Core accepts any numeric last segment, so /p/02 and /p/2.5 arrive here too;
-   a float would slice at a fractional offset. #}
-{% set folderpage = currentpage and currentpage matches '/^[1-9][0-9]*$/' ? currentpage : 1 %}
-{% set folderpage = pages > 0 and folderpage > pages ? pages : folderpage %}
+{% set folderpage = pageNumber %}
 {% set offset = (folderpage - 1) * pagesize %}
 
 <ul class="space-y-6">

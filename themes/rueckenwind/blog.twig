@@ -28,13 +28,7 @@
     <h1 class="mb-8 text-3xl font-semibold text-gray-950 dark:text-white">{{ title|e }}</h1>
   {% endif %}
 
-  {% set pagelist = getPageList(navigation, theme.blogfolder, base_url) %}
-  {% set pagesize = 10 %}
-  {% set pages = (pagelist.folderContent|length / pagesize)|round(0, 'ceil') %}
-  {# Core accepts any numeric last segment, so /p/02 and /p/2.5 arrive here too;
-     a float would slice at a fractional offset. #}
-  {% set blogpage = currentpage and currentpage matches '/^[1-9][0-9]*$/' ? currentpage : 1 %}
-  {% set blogpage = pages > 0 and blogpage > pages ? pages : blogpage %}
+  {% set blogpage = pageNumber %}
   {% set offset = (blogpage - 1) * pagesize %}
   {# The homepage is '/', and '/' ~ '/p/2' is '//p/2' - which a browser reads as
      a host, not as a path, and follows off the site. #}

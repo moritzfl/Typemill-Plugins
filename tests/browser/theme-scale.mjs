@@ -16,7 +16,8 @@
  *   npm run test:browser
  */
 import puppeteer from 'puppeteer'
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const BASE_URL = process.env.TM_BASE_URL || 'http://127.0.0.1:8080'
@@ -34,16 +35,7 @@ const IMAGE_PATH = `media/live/${IMAGE_NAME}`
 const POSTS = 200
 const PAGE_SIZE = 12
 
-// Rueckenwind fixes its page size in the template; the rest take the setting.
-const THEMES = [
-    { name: 'atelier', pageSize: PAGE_SIZE },
-    { name: 'court', pageSize: PAGE_SIZE },
-    { name: 'legible', pageSize: PAGE_SIZE },
-    { name: 'lucid', pageSize: PAGE_SIZE },
-    { name: 'medium', pageSize: PAGE_SIZE },
-    { name: 'prism', pageSize: PAGE_SIZE },
-    { name: 'rueckenwind', pageSize: 10 },
-]
+const THEMES = ['atelier', 'court', 'legible', 'lucid', 'medium', 'prism', 'rueckenwind']
 
 // What a pager may cost at two hundred posts: both ends, a window around the
 // current page, and an ellipsis on either side.
@@ -79,10 +71,10 @@ function writeFixtureImage() {
 function writeFolder() {
     const folder = join(CONTENT_DIR, DIR)
     mkdirSync(folder, { recursive: true })
-    writeFileSync(join(folder, 'index.md'), '# Scale news\n\nA folder that kept growing.\n')
+    writeFileSync(join(folder, 'index.md'), '# \n')
     writeFileSync(
         join(folder, 'index.yaml'),
-        "meta:\n    navtitle: 'Scale news'\n    title: 'Scale news'\n    description: 'A folder that kept growing.'\n    contains: posts\n"
+        "meta:\n    navtitle: 'Scale news'\n    title: '   '\n    description: ''\n    contains: posts\n"
     )
 
     for (let i = 1; i <= POSTS; i++) {
@@ -92,7 +84,7 @@ function writeFolder() {
         writeFileSync(
             join(folder, `${name}.yaml`),
             `meta:\n    title: 'Scale post ${number}'\n    description: 'Update ${number}.'\n`
-                + `    heroimage: ${IMAGE_PATH}\n    manualdate: '2026-01-01'\n`
+                + (i % 5 ? `    heroimage: ${IMAGE_PATH}\n` : '') + "    manualdate: '2026-01-01'\n"
         )
     }
 
@@ -105,8 +97,8 @@ function removeFixtures() {
     clearNavigationCache()
 }
 
-/** Point the site at one theme, with a known page size where it is honoured. */
-function configure(theme) {
+/** Point the site at one theme, with a known page size. */
+function configure(theme, sitefiles = false) {
     let content = readFileSync(SETTINGS_FILE, 'utf8')
 
     content = /^theme:.*$/m.test(content)
@@ -127,7 +119,12 @@ function configure(theme) {
         content = `${content.replace(/\n*$/, '')}\nthemes:\n${block}\n`
     }
 
-    writeFileSync(SETTINGS_FILE, content)
+    writeFileSync(SETTINGS_FILE, execFileSync('php', ['-r', `
+        require '${TM_ROOT}/system/vendor/autoload.php';
+        $settings = Symfony\\Component\\Yaml\\Yaml::parse(stream_get_contents(STDIN));
+        $settings['plugins']['sitefiles']['active'] = ${sitefiles};
+        echo Symfony\\Component\\Yaml\\Yaml::dump($settings, 12, 4);
+    `], { input: content }))
     clearNavigationCache()
 }
 
@@ -159,7 +156,19 @@ async function read(page, path) {
         )
         const controls = main.querySelectorAll('a[href*="/p/"], [aria-current="page"]').length
 
-        return { posts: [...posts], menuPostLinks, controls }
+        const graph = [...document.querySelectorAll('script[type="application/ld+json"]')]
+            .flatMap(script => JSON.parse(script.textContent)['@graph'] || [])
+        return {
+            posts: [...posts], menuPostLinks, controls,
+            canonical: document.querySelector('link[rel="canonical"]')?.href,
+            social: [...document.querySelectorAll('[property="og:url"]')].map(node => node.content),
+            schema: graph.find(node => node['@id']?.endsWith('#page'))?.url,
+            robots: document.querySelector('meta[name=robots]')?.content,
+            heading: main.querySelector('h1')?.textContent.trim(),
+            title: document.title,
+            socialTitle: document.querySelector('[property="og:title"]')?.content,
+            description: document.querySelector('meta[name=description]')?.content,
+        }
     }, URL_PATH)
 
     return { status, ...measured }
@@ -171,6 +180,8 @@ async function assertThemeScales(page, theme, pageSize) {
 
     const first = await read(page, URL_PATH)
     assert(first.status === 200, `${theme}: ${URL_PATH} answered with HTTP ${first.status}`)
+    assert(first.heading && first.title.startsWith(first.heading) && first.socialTitle === first.heading && first.description,
+        `${theme}: blank metadata fallback failed ${JSON.stringify(first)}`)
     assert(
         first.posts.length === pageSize,
         `${theme}: the folder page rendered ${first.posts.length} posts of ${POSTS}, expected ${pageSize}`
@@ -185,6 +196,9 @@ async function assertThemeScales(page, theme, pageSize) {
     )
 
     const second = await read(page, `${URL_PATH}/p/2`)
+    const url = `${BASE_URL}${URL_PATH}/p/2`
+    assert(second.canonical === url && second.social.length === 1 && second.social[0] === url && !second.robots,
+        `${theme}: wrong pagination metadata ${JSON.stringify(second)}`)
     assert(second.status === 200, `${theme}: ${URL_PATH}/p/2 answered with HTTP ${second.status}`)
     assert(
         second.posts.length === pageSize,
@@ -199,8 +213,15 @@ async function assertThemeScales(page, theme, pageSize) {
         `${theme}: page two rendered ${second.controls} pager controls`
     )
 
+    configure(theme, true)
+    const seo = await read(page, `${URL_PATH}/p/2`)
+    assert(seo.schema === url && seo.social[0] === url && seo.canonical === url, `${theme}: Site Files mismatch ${JSON.stringify(seo)}`)
+
     // A page beyond the end must not fall back to the whole folder.
     const beyond = await read(page, `${URL_PATH}/p/999`)
+    const last = Math.ceil((theme === 'atelier' ? POSTS * 0.8 : POSTS) / pageSize)
+    assert(beyond.robots === 'noindex,follow' && beyond.canonical === `${BASE_URL}${URL_PATH}/p/${last}`
+        && beyond.social[0] === beyond.canonical && beyond.schema === beyond.canonical, `${theme}: invalid page metadata ${JSON.stringify(beyond)}`)
     assert(beyond.status === 200, `${theme}: ${URL_PATH}/p/999 answered with HTTP ${beyond.status}`)
     assert(
         beyond.posts.length <= pageSize,
@@ -226,6 +247,42 @@ async function assertDrawerStaysShort(page, theme) {
     // stop per article.
     assert(stops < 40, `${theme}: the mobile menu holds ${stops} focus stops with ${POSTS} posts`)
     return stops
+}
+
+async function assertPublishedDates(page) {
+    configure('lucid', true)
+    await page.setCacheEnabled(false) // sitemap.xml advertises a five-minute cache lifetime
+    const sitemap = join(TM_ROOT, 'cache/sitemap.xml')
+    const original = existsSync(sitemap) ? readFileSync(sitemap) : null
+    const home = ['index.md', 'index.yaml'].map(file => join(CONTENT_DIR, file))
+    const times = home.map(file => statSync(file))
+    const draft = join(CONTENT_DIR, DIR, 'index.txt')
+    const dates = async () => {
+        await page.goto(`${BASE_URL}/sitemap.xml`, { waitUntil: 'domcontentloaded' })
+        return page.evaluate(() => Array.from(document.querySelectorAll('url'), node =>
+            [node.querySelector('loc').textContent, node.querySelector('lastmod')?.textContent]))
+    }
+    try {
+        const alternate = BASE_URL.replace('://', '://www.')
+        writeFileSync(sitemap, `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+            <url><loc>${BASE_URL}/</loc></url><url><loc>${alternate}${URL_PATH}</loc></url></urlset>`)
+        for (const file of home) utimesSync(file, new Date(), new Date('2024-01-02'))
+        const before = await dates()
+        assert(before[0]?.[1] === '2024-01-02' && before[1]?.[0] === BASE_URL + URL_PATH && before[1]?.[1],
+            `Site Files: wrong public dates or alias ${JSON.stringify(before)}`)
+        writeFileSync(draft, 'unpublished')
+        utimesSync(draft, new Date(), new Date('2035-02-01'))
+        clearNavigationCache()
+        const after = await dates()
+        assert(JSON.stringify(before) === JSON.stringify(after), 'A draft changed the sitemap')
+        utimesSync(home[0], new Date(), new Date('2024-02-03'))
+        assert((await dates())[0][1] === '2024-02-03', 'A homepage edit was missing from the sitemap')
+    } finally {
+        home.forEach((file, i) => utimesSync(file, times[i].atime, times[i].mtime))
+        rmSync(draft, { force: true })
+        if (original) writeFileSync(sitemap, original)
+        else rmSync(sitemap, { force: true })
+    }
 }
 
 async function main() {
@@ -254,11 +311,13 @@ async function main() {
         browser = await puppeteer.launch(launchOptions)
         const page = await browser.newPage()
 
-        for (const { name, pageSize } of THEMES) {
-            const controls = await assertThemeScales(page, name, pageSize)
+        for (const name of THEMES) {
+            const controls = await assertThemeScales(page, name, PAGE_SIZE)
             const stops = await assertDrawerStaysShort(page, name)
-            console.log(`ok: theme scale (${name}, ${pageSize} of ${POSTS} posts, ${controls} controls, ${stops} menu stops)`)
+            console.log(`ok: theme scale (${name}, ${PAGE_SIZE} of ${POSTS} posts, ${controls} controls, ${stops} menu stops)`)
         }
+        await assertPublishedDates(page)
+        console.log('ok: Site Files public dates and canonical host')
     } finally {
         try {
             if (browser) await browser.close()

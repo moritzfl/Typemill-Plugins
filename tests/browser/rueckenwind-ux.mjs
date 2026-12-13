@@ -1,6 +1,6 @@
 /** Rueckenwind's drawer controls, dropdown Escape, long hero and print layout.
  * Run serially against the Docker fixture; settings and content are restored.
- * Desktop dropdown checks run when Rueckenwind's top navigation is configured.
+ * Cover both navigation modes regardless of the initial configuration.
  */
 import puppeteer from 'puppeteer'
 import assert from 'node:assert/strict'
@@ -84,10 +84,7 @@ async function assertDrawer(page) {
 }
 
 async function assertDesktopDropdown(page) {
-    if (!await page.$('#topbar nav')) {
-        console.log('skip: rueckenwind desktop dropdown (navposition is not top)')
-        return
-    }
+    assert(await page.$('#topbar nav'), 'desktop top navigation missing')
     const selector = `[data-topnav-parent][href$="${FIXTURE_URL}"]`
     const parent = await page.$(selector)
     assert(parent, 'top navigation did not render the fixture folder dropdown')
@@ -204,9 +201,10 @@ async function main() {
         writeFileSync(join(FIXTURE_PATH, 'index.yaml'), `meta:\n    title: ${JSON.stringify(TITLE)}\n    navtitle: UX\n    description: ${JSON.stringify(DESCRIPTION)}\n    heroimage: themes/rueckenwind/rueckenwind.png\n    contains: pages\n    noindex: true\n`)
         writeFileSync(join(FIXTURE_PATH, '01-details.md'), '# Details\n\nA child for desktop dropdown testing.\n')
         writeFileSync(join(FIXTURE_PATH, '01-details.yaml'), 'meta:\n    title: Details\n    noindex: true\n')
-        const settings = originalSettings.toString('utf8')
-        writeFileSync(SETTINGS_FILE, /^theme:.*$/m.test(settings)
-            ? settings.replace(/^theme:.*$/m, 'theme: rueckenwind') : `theme: rueckenwind\n${settings}`)
+        const settings = originalSettings.toString('utf8').replace(/^themes:\n(?:[ \t]+.*\n|\n)*/m, '').replace(/^theme:.*$/m, '')
+        const configure = position => writeFileSync(SETTINGS_FILE,
+            `${settings}\ntheme: rueckenwind\nthemes:\n    rueckenwind:\n        navposition: ${position}\n`)
+        configure('side')
         clearNavigationCache()
 
         browser = await puppeteer.launch(launchOptions)
@@ -223,6 +221,8 @@ async function main() {
         const response = await page.goto(`${BASE_URL}${FIXTURE_URL}`, { waitUntil: 'networkidle2' })
         assert.equal(response?.status(), 200, 'fixture did not load')
         await assertDrawer(page)
+        configure('top')
+        await page.reload({ waitUntil: 'networkidle2' })
         await assertDesktopDropdown(page)
         await assertHeroAndTables(page)
         await assertPrint(page)

@@ -49,11 +49,7 @@
   {# Folder pages list what they hold, as a feed rather than a grid. #}
   {% if item.elementType == 'folder' and item.folderContent|length > 0 %}
     {% if item.contains == 'posts' %}
-      {% set pagesize = theme.blogpagesize|default(10) %}
-      {% set pagesize = pagesize > 0 ? pagesize : 10 %}
-      {% set pages = (item.folderContent|length / pagesize)|round(0, 'ceil') %}
-      {% set folderpage = currentpage and currentpage matches '/^[1-9][0-9]*$/' ? currentpage : 1 %}
-      {% set folderpage = pages > 0 and folderpage > pages ? pages : folderpage %}
+      {% set folderpage = pageNumber %}
 
       {% include 'partials/posts.twig' with {
         postitems: item.folderContent|slice((folderpage - 1) * pagesize, pagesize)

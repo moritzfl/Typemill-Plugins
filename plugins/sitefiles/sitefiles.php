@@ -56,7 +56,7 @@ class sitefiles extends Plugin
             return;
         }
 
-        $this->prepareSeo(
+        $seo = $this->prepareSeo(
             $context['item'],
             $context['metadata'],
             $context['title'],
@@ -65,6 +65,23 @@ class sitefiles extends Plugin
             $context['logo'],
             $context['content_html']
         );
+
+        // Only the theme knows which entries its pager actually shows (e.g.
+        // illustrated posts only). Let it supply the final URL before renderMeta.
+        $event->setData(array_merge($event->getData(), [
+            'sitefilesDescription' => $seo['description'],
+            'sitefilesPage' => new class(function (string $url, string $title) use ($seo, $context) {
+                if ($url === $seo['canonical'] && $title === $seo['title']) {
+                    return;
+                }
+                $seo['canonical'] = $url;
+                $seo['title'] = $title;
+                $this->applySeoMeta($seo, $this->extractMeta($context['metadata']), $context['breadcrumb']);
+            }) {
+                public function __construct(private \Closure $update) {}
+                public function setPage(string $url, string $title): void { ($this->update)($url, $title); }
+            },
+        ]));
     }
 
     public function robots(Request $request, Response $response, $args)
@@ -151,17 +168,16 @@ class sitefiles extends Plugin
             $description = $siteDescription;
         }
 
-        $pageTitle = $this->normalizeText($meta['title'] ?? $title);
-        if ($pageTitle === '') {
-            $pageTitle = $siteName;
+        foreach ([$meta['title'] ?? '', $title, $item->name ?? '', $siteName] as $candidate) {
+            $pageTitle = $this->normalizeText($candidate);
+            if ($pageTitle !== '') {
+                break;
+            }
         }
 
-        $canonical = '';
-        if (is_object($item) && !empty($item->urlAbs)) {
-            $canonical = (string) $item->urlAbs;
-        }
-        if ($canonical === '') {
-            $canonical = $baseurl !== '' ? $baseurl . '/' : '/';
+        $canonical = $this->pageUrl($item, $baseurl);
+        if (preg_match('#/p/([1-9][0-9]*)/?$#D', $this->urlinfo()['route'] ?? '', $match) && $match[1] !== '1') {
+            $canonical = rtrim($canonical, '/') . '/p/' . $match[1];
         }
 
         $author = $this->normalizeText($meta['author'] ?? $settings['author'] ?? '');
@@ -191,6 +207,13 @@ class sitefiles extends Plugin
         $this->applySeoMeta($seo, $meta, is_array($breadcrumb) ? $breadcrumb : []);
 
         return $seo;
+    }
+
+    private function pageUrl($item, string $baseurl): string
+    {
+        return isset($item->urlRelWoF)
+            ? $baseurl . '/' . ltrim($item->urlRelWoF, '/')
+            : ($item->urlAbs ?? $baseurl . '/');
     }
 
     public function resolveHero($item = null, $metatabs = [], $title = ''): array
@@ -738,9 +761,7 @@ class sitefiles extends Plugin
                 continue;
             }
 
-            $url = !empty($crumb->urlAbs)
-                ? (string) $crumb->urlAbs
-                : $this->toAbsoluteUrl((string) ($crumb->urlRel ?? $canonical));
+            $url = $this->pageUrl($crumb, $baseurl);
 
             $items[] = [
                 '@type' => 'ListItem',
@@ -1031,6 +1052,12 @@ class sitefiles extends Plugin
 
         $xpath = new \DOMXPath($dom);
         $xpath->registerNamespace('sm', 'http://www.sitemaps.org/schemas/sitemap/0.9');
+        $baseurl = rtrim($this->urlinfo()['baseurl'] ?? '', '/');
+        // Core can cache an absolute URL from a visit to the other www alias.
+        // Only rebase known public paths, never a different project's host.
+        $alternate = preg_replace_callback('~^(https?://)(www\.)?~i', static function ($match) {
+            return $match[1] . (isset($match[2]) ? '' : 'www.');
+        }, $baseurl);
 
         foreach ($xpath->query('//sm:url') ?: [] as $urlNode) {
             if (!$urlNode instanceof \DOMElement) {
@@ -1043,6 +1070,13 @@ class sitefiles extends Plugin
             }
 
             $loc = trim($locNodes->item(0)->textContent);
+            if ($alternate && ($loc === $alternate || str_starts_with($loc, $alternate . '/'))) {
+                $candidate = $baseurl . substr($loc, strlen($alternate));
+                if ($this->lookupUrlLastmod($urlLastmod, $candidate) !== null) {
+                    $loc = $candidate;
+                    $locNodes->item(0)->textContent = $loc;
+                }
+            }
             $lastmod = $this->lookupUrlLastmod($urlLastmod, $loc);
             if ($lastmod === null) {
                 continue;
@@ -1074,20 +1108,24 @@ class sitefiles extends Plugin
 
         $navigation = new Navigation();
         $liveNavigation = $navigation->getLiveNavigation($urlinfo, $settings['langattr'] ?? '');
-        if (!$liveNavigation) {
-            return [];
-        }
-
         $storage = new StorageWrapper('\Typemill\Models\Storage');
         $contentRoot = rtrim($storage->getFolderPath('contentFolder'), DIRECTORY_SEPARATOR);
 
         $map = [];
-        $maxLastmod = null;
-        $this->collectUrlLastmodFromNavigation($liveNavigation, $contentRoot, $map, $maxLastmod);
-
         $baseurl = rtrim($urlinfo['baseurl'] ?? '', '/');
-        if ($baseurl !== '' && $maxLastmod !== null) {
-            $map[$this->normalizeSitemapLoc($baseurl)] = $maxLastmod;
+        $this->collectUrlLastmodFromNavigation($liveNavigation ?: [], $contentRoot, $map, $baseurl);
+        $homeDate = $this->resolveItemLastmod($contentRoot, $navigation->getHomepageItem($baseurl));
+        $theme = $settings['themes'][$settings['theme']] ?? [];
+        if (!empty($theme['blog']) && !empty($theme['blogfolder'])) {
+            $folder = $baseurl . '/' . trim($theme['blogfolder'], '/');
+            foreach ($map as $url => $date) {
+                if (($url === $folder || str_starts_with($url, $folder . '/')) && $date > $homeDate) {
+                    $homeDate = $date;
+                }
+            }
+        }
+        if ($baseurl !== '' && $homeDate !== null) {
+            $map[$baseurl] = $homeDate;
         }
 
         return $map;
@@ -1096,57 +1134,25 @@ class sitefiles extends Plugin
     /**
      * @param array<string, string> $map
      */
-    private function collectUrlLastmodFromNavigation($navigation, string $contentRoot, array &$map, ?string &$maxLastmod): void
+    private function collectUrlLastmodFromNavigation($navigation, string $contentRoot, array &$map, string $baseurl): void
     {
         foreach ($navigation as $item) {
             if (($item->status ?? '') !== 'published' && ($item->status ?? '') !== 'modified') {
                 continue;
             }
 
-            if (($item->elementType ?? '') === 'folder') {
-                if (isset($item->noindex) && $item->noindex === true) {
-                    if (!empty($item->folderContent)) {
-                        $this->collectUrlLastmodFromNavigation($item->folderContent, $contentRoot, $map, $maxLastmod);
-                    }
-                    continue;
-                }
-
-                $this->registerItemLastmod($item, $contentRoot, $map, $maxLastmod);
-
-                if (!empty($item->folderContent)) {
-                    $this->collectUrlLastmodFromNavigation($item->folderContent, $contentRoot, $map, $maxLastmod);
-                }
-
-                continue;
+            if (!empty($item->folderContent)) {
+                $this->collectUrlLastmodFromNavigation($item->folderContent, $contentRoot, $map, $baseurl);
             }
 
             if (isset($item->noindex) && $item->noindex === true) {
                 continue;
             }
 
-            $this->registerItemLastmod($item, $contentRoot, $map, $maxLastmod);
-        }
-    }
-
-    /**
-     * @param array<string, string> $map
-     */
-    private function registerItemLastmod($item, string $contentRoot, array &$map, ?string &$maxLastmod): void
-    {
-        $urlAbs = trim((string) ($item->urlAbs ?? ''));
-        if ($urlAbs === '') {
-            return;
-        }
-
-        $lastmod = $this->resolveItemLastmod($contentRoot, $item);
-        if ($lastmod === null) {
-            return;
-        }
-
-        $map[$this->normalizeSitemapLoc($urlAbs)] = $lastmod;
-
-        if ($maxLastmod === null || $lastmod > $maxLastmod) {
-            $maxLastmod = $lastmod;
+            $lastmod = $this->resolveItemLastmod($contentRoot, $item);
+            if ($lastmod !== null) {
+                $map[$this->normalizeSitemapLoc($this->pageUrl($item, $baseurl))] = $lastmod;
+            }
         }
     }
 
@@ -1160,7 +1166,6 @@ class sitefiles extends Plugin
         $relativeBase = str_replace('/', DIRECTORY_SEPARATOR, $pathWithoutType);
         $candidates = [
             $contentRoot . DIRECTORY_SEPARATOR . $relativeBase . '.md',
-            $contentRoot . DIRECTORY_SEPARATOR . $relativeBase . '.txt',
             $contentRoot . DIRECTORY_SEPARATOR . $relativeBase . '.yaml',
         ];
 

@@ -23,12 +23,7 @@
 <section class="ct-section">
   <div class="ct-container">
 
-    {% set pagelist = getPageList(navigation, theme.blogfolder, base_url) %}
-    {% set pagesize = theme.blogpagesize|default(9) %}
-    {% set pagesize = pagesize > 0 ? pagesize : 9 %}
-    {% set pages = (pagelist.folderContent|length / pagesize)|round(0, 'ceil') %}
-    {% set blogpage = themeCurrentPage %}
-    {% set blogpage = pages > 0 and blogpage > pages ? pages : blogpage %}
+    {% set blogpage = pageNumber %}
     {% set offset = (blogpage - 1) * pagesize %}
     {% set pagerbase = item.urlRel == '/' ? base_url : item.urlRel %}
 

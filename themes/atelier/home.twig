@@ -64,7 +64,10 @@
         </div>
       {% endif %}
 
-      {% include 'partials/gallery.twig' with { entries: wall } %}
+      {% include 'partials/gallery.twig' with {
+        entries: wall|map(element => {element: element, meta: getPageMeta(settings, element).meta})
+          |filter(entry => entry.meta.heroimage)
+      } %}
     </section>
   {% endif %}
 

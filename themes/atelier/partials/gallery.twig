@@ -1,30 +1,13 @@
-{#
-  Gallery of pages that carry a hero image.
-
-  `entries` is a list of navigation elements. Pages without a picture are
-  skipped rather than rendered as an empty frame, so a half-illustrated folder
-  still looks deliberate.
-#}
+{# Each entry pairs a navigation item with its already loaded image metadata. #}
 {% set theme = settings.themes.atelier %}
-
-{#
-  Only the absence of the variable falls back to the page's own children, not an
-  empty list: page.twig includes this without `entries` for a folder, while
-  blog.twig passes a page of entries that can legitimately come out empty. On
-  truthiness the empty page would have rendered the homepage's sections instead.
-#}
-{% set entries = entries is defined ? entries : item.folderContent %}
 {% set layout = theme.galleryLayout|default('masonry') %}
 {% set captions = theme.galleryCaptions|default('below') %}
 
-{# Filtered rather than accumulated in a loop: Twig scopes a set inside a for
-   block to that block, so the collected list would be empty afterwards. #}
-{% set shown = entries|filter(element => getPageMeta(settings, element).meta.heroimage) %}
-
-{% if shown|length > 0 %}
+{% if entries|length > 0 %}
   <ul class="at-gallery at-gallery--{{ layout }}{{ captions == 'overlay' ? ' at-gallery--overlay' : '' }}">
-    {% for element in shown %}
-      {% set meta = getPageMeta(settings, element).meta %}
+    {% for entry in entries %}
+      {% set element = entry.element %}
+      {% set meta = entry.meta %}
       {% set orderDate = element.order is defined and element.order matches '/^\\d{8}$/'
           ? element.order[0:4] ~ '-' ~ element.order[4:2] ~ '-' ~ element.order[6:2] : '' %}
       {% set date = meta.manualdate|default(meta.modified|default(orderDate)) %}
@@ -34,6 +17,9 @@
           <div class="at-tile__media">
             {# Keep the stored proportion; grid cropping belongs to CSS. #}
             <img src="{{ base_url }}/{{ meta.heroimage|e }}"
+                 {% if meta.heroimagewidth matches '/^[1-9][0-9]*$/' and meta.heroimageheight matches '/^[1-9][0-9]*$/' %}
+                 width="{{ meta.heroimagewidth }}" height="{{ meta.heroimageheight }}"
+                 {% endif %}
                  alt="{{ meta.heroimagealt|default(meta.title|default(element.name))|e('html_attr') }}"
                  loading="lazy" decoding="async" />
           </div>

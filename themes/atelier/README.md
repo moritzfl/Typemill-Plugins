@@ -62,6 +62,10 @@ wall leaves extra space between pictures.
 choice rather than the system setting; automatic dark mode still follows `prefers-color-scheme` on
 the other two.
 
+For authored metadata with known image dimensions, set `meta.heroimagewidth` and
+`meta.heroimageheight` to the original pixel dimensions. The gallery reserves
+the image's aspect ratio before lazy loading.
+
 ## The image viewer
 
 Clicking a picture inside an article opens it full-screen. Every picture in the article forms one

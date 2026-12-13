@@ -1,6 +1,6 @@
 {% extends 'layout.twig' %}
 
-{% block title %}{{ metatabs.meta.title|e }} | {{ settings.title|e }}{% endblock %}
+{% block title %}{{ title|e }}{% if settings.title and title != settings.title %} | {{ settings.title|e }}{% endif %}{% endblock %}
 
 
 {% block content %}

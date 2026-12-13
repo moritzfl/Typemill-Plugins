@@ -5,29 +5,22 @@
 {% set clubActionLabel = theme.heroBtnLabel|default('') ?: firstSection.name|default('') %}
 {% set clubActionHref = theme.heroBtnLink|default('') %}
 {% set clubActionHref = clubActionHref ? (clubActionHref starts with '/' ? base_url ~ clubActionHref : clubActionHref) : firstSection.urlRel|default('') %}
-{% set isHomepage = item.urlRel == '/' %}
-{% set canonicalBase = isHomepage ? base_url : item.urlAbs %}
-{% set validCurrentPage = currentpage and currentpage matches '/^[1-9][0-9]*$/' %}
-{% set themeCurrentPage = validCurrentPage ? currentpage : 1 %}
-{% set canonicalPage = themeCurrentPage %}
-{% set pageOutOfRange = currentpage and not validCurrentPage %}
-{% set canonicalPages = 0 %}
-{% if isHomepage and theme.blog %}
-  {% set canonicalList = getPageList(navigation, theme.blogfolder, base_url) %}
-  {% set canonicalPageSize = theme.blogpagesize|default(9) %}
-  {% set canonicalPageSize = canonicalPageSize > 0 ? canonicalPageSize : 9 %}
-  {% set canonicalPages = (canonicalList.folderContent|default([])|length / canonicalPageSize)|round(0, 'ceil') %}
-{% elseif item.elementType == 'folder' and item.contains == 'posts' %}
-  {% set canonicalPageSize = theme.blogpagesize|default(9) %}
-  {% set canonicalPageSize = canonicalPageSize > 0 ? canonicalPageSize : 9 %}
-  {% set canonicalPages = (item.folderContent|length / canonicalPageSize)|round(0, 'ceil') %}
+{% set title = metatabs.meta.title|default('')|trim ?: title|default('')|trim ?: item.name|default('')|trim ?: settings.title %}
+{% set description = metatabs.meta.description|default('')|trim ?: sitefilesDescription|default('') ?: title %}
+{% set pagelist = item.urlRel == '/' and theme.blog ? getPageList(navigation, theme.blogfolder, base_url) : item %}
+{% set pagesize = theme.blogpagesize matches '/^[1-9][0-9]*$/' ? theme.blogpagesize : 9 %}
+{% set pages = pagelist.contains == 'posts' ? (pagelist.folderContent|length / pagesize)|round(0, 'ceil') : 0 %}
+{% set validPage = currentpage matches '/^[1-9][0-9]*$/' %}
+{% set pageNumber = validPage ? min(currentpage, max(1, pages)) : 1 %}
+{% set canonical = base_url ~ item.urlRelWoF %}
+{% if pageNumber > 1 %}{% set canonical = canonical|trim('/', 'right') ~ '/p/' ~ pageNumber %}{% endif %}
+{% if currentpage and (not validPage or currentpage != pageNumber) %}
+  {% do assets.addMeta('noindex', '<meta name="robots" content="noindex,follow">') %}
 {% endif %}
-{% set canonicalLastPage = canonicalPages > 0 ? canonicalPages : 1 %}
-{% if currentpage and canonicalPage > canonicalLastPage %}
-  {% set canonicalPage = canonicalLastPage %}
-  {% set pageOutOfRange = true %}
-{% endif %}
-{% set canonicalSuffix = canonicalPage > 1 ? '/p/' ~ canonicalPage : (isHomepage ? '/' : '') %}
+{% if sitefilesPage is defined %}{% do sitefilesPage.setPage(canonical, title) %}{% endif %}
+{% do assets.addMeta('og_url', '<meta property="og:url" content="' ~ canonical|e ~ '">') %}
+{% do assets.addMeta('og_title', '<meta property="og:title" content="' ~ title|e ~ '">') %}
+{% do assets.addMeta('og_description', '<meta property="og:description" content="' ~ description|e ~ '">') %}
 <!DOCTYPE html>
 <html lang="{{ settings.langattr | default('en') }}" data-code-tokens="dark">
 <head>
@@ -36,11 +29,10 @@
   <title>{% block title %}{% endblock %}</title>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="color-scheme" content="light dark" />
-  <meta name="description" content="{{ metatabs.meta.description|e('html_attr') }}" />
+  <meta name="description" content="{{ description|e('html_attr') }}" />
   <meta name="author" content="{{ metatabs.meta.author|default(settings.author)|e('html_attr') }}" />
   <meta name="generator" content="TYPEMILL" />
-  <link rel="canonical" href="{{ canonicalBase }}{{ canonicalSuffix }}" />
-  {% if pageOutOfRange %}<meta name="robots" content="noindex,follow" />{% endif %}
+  <link rel="canonical" href="{{ canonical|e }}" />
 
   {{ assets.renderMeta() }}
 

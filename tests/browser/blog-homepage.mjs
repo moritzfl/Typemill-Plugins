@@ -36,7 +36,7 @@ const BLOG_FOLDER = CUSTOM_BLOG_FOLDER || '/blog-homepage-posts'
 const TEXT_ONLY_DIR = '97-text-only-posts'
 const TEXT_ONLY_URL = '/text-only-posts'
 
-const THEMES = ['atelier', 'court', 'legible', 'lucid', 'medium', 'prism']
+const THEMES = ['atelier', 'court', 'legible', 'lucid', 'medium', 'prism', 'rueckenwind']
 
 function assert(condition, message) {
     if (!condition) {
@@ -177,6 +177,8 @@ async function assertBlogHomepage(page, theme) {
         BLOG_FOLDER
     )
     assert(postsOnPageTwo > 0, `${theme}: page two rendered no posts from the blog folder`)
+    assert(await page.evaluate(() => document.querySelector('[rel=canonical]')?.href === location.href
+        && document.querySelector('[property="og:url"]')?.content === location.href), `${theme}: wrong blog page two URL`)
 
     if (theme === 'court') {
         const postsOnPageTwo = await page.evaluate(() => document.querySelectorAll('.ct-post').length)

@@ -1,6 +1,6 @@
 {% extends 'layout.twig' %}
 
-{% block title %}{{ metatabs.meta.title|e }} | {{ settings.title|e }}{% endblock %}
+{% block title %}{{ title|e }}{% if settings.title and title != settings.title %} | {{ settings.title|e }}{% endif %}{% endblock %}
 
 {# The bar floats over a full-bleed picture, and sits on the surface without one. #}
 {% block nav %}

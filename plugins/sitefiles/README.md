@@ -115,7 +115,7 @@ The plugin does not replace Typemill's sitemap generator. Instead it:
 3. Adds a `<lastmod>` element to each URL when the corresponding content files exist on disk.
 4. Returns the enriched XML at `/sitemap.xml`.
 
-`lastmod` is derived from the newest modification time among the page's `.md`, `.txt`, and `.yaml` files under `content/`. The site root URL uses the latest change across all indexed pages. Dates are emitted in `YYYY-MM-DD` format (UTC).
+`lastmod` uses the latest modification time of the published `.md` and `.yaml` files under `content/`, ignoring `.txt` drafts. The homepage uses its own index files and, in blog mode, indexed content under its configured blog folder. Dates use `YYYY-MM-DD` (UTC).
 
 This keeps the sitemap URL list aligned with Typemill core while exposing crawler-friendly metadata at a standard public URL.
 

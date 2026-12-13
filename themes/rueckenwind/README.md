@@ -56,3 +56,5 @@ Own combinations can be saved as readymades from the same panel.
 
 All settings are in the Typemill admin under **Theme Settings → Rückenwind**. Everything is self-explanatory in the UI —
 hero content, blog mode, navigation labels, footer columns, colors, and a custom CSS field for any overrides.
+
+**Posts per page** controls both the blog homepage and post folders. The default is 10.

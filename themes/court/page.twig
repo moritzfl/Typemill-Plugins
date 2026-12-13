@@ -48,11 +48,7 @@
     </div>
 
     {% if item.elementType == 'folder' and item.contains == 'posts' %}
-      {% set pagesize = theme.blogpagesize|default(9) %}
-      {% set pagesize = pagesize > 0 ? pagesize : 9 %}
-      {% set pages = (item.folderContent|length / pagesize)|round(0, 'ceil') %}
-      {% set folderpage = themeCurrentPage %}
-      {% set folderpage = pages > 0 and folderpage > pages ? pages : folderpage %}
+      {% set folderpage = pageNumber %}
       {% set offset = (folderpage - 1) * pagesize %}
 
       <div class="ct-article-posts">

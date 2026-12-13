@@ -15,6 +15,7 @@ settings:
   blogintro: false
   blog: false
   blogfolder: '/blog'
+  blogpagesize: 10
   accentColor: ''
   accentColorDark: ''
   customcss: ''
@@ -182,6 +183,11 @@ forms:
           label: 'Blog folder (for blog homepage)'
           placeholder: '/blog'
           description: 'Relative path to the folder containing posts, used when the homepage is set to blog mode.'
+        blogpagesize:
+          type: number
+          label: 'Posts per page'
+          description: 'Applies to the blog homepage and all post folders.'
+          min: 1
           css: 'lg:w-full'
 
     fieldsetNavLabels:
