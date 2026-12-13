@@ -391,17 +391,18 @@ class FileManager
             return null;
         }
 
-        if ($this->folderSize($directory) > self::MAX_ZIP_BYTES) {
-            return null;
-        }
-
         $zip = ZipCreator::open();
         if ($zip === null) {
             return null;
         }
 
         $baseName = basename($directory);
-        if (!$this->addDirectoryToZip($zip, $directory, $baseName)) {
+        try {
+            if (!$this->addDirectoryToZip($zip, $directory, $baseName)) {
+                return null;
+            }
+        } catch (\RuntimeException $exception) {
+            error_log('[files] Cannot archive folder: ' . $exception->getMessage());
             return null;
         }
 
@@ -497,12 +498,7 @@ class FileManager
         return rmdir($directory);
     }
 
-    private function folderSize(string $directory): int
-    {
-        return $this->directorySize($directory, self::MAX_ZIP_BYTES + 1);
-    }
-
-    private function directorySize(string $directory, ?int $maxBytes = null): int
+    private function directorySize(string $directory): int
     {
         $size = 0;
         $iterator = new \RecursiveIteratorIterator(
@@ -520,10 +516,6 @@ class FileManager
             }
 
             $size += (int) $fileSize;
-
-            if ($maxBytes !== null && $size > $maxBytes) {
-                break;
-            }
         }
 
         return $size;
@@ -531,22 +523,34 @@ class FileManager
 
     private function addDirectoryToZip(ZipCreator $zip, string $directory, string $zipPrefix): bool
     {
+        if (!$zip->addFromString($zipPrefix . '/', '')) {
+            return false;
+        }
+        $bytes = 0;
         $iterator = new \RecursiveIteratorIterator(
             new \RecursiveDirectoryIterator($directory, \FilesystemIterator::SKIP_DOTS),
             \RecursiveIteratorIterator::SELF_FIRST
         );
 
         foreach ($iterator as $fileInfo) {
-            if (!$fileInfo instanceof \SplFileInfo || !$fileInfo->isFile()) {
-                continue;
+            if ($fileInfo->isLink()) {
+                return false;
             }
 
             $absolutePath = $fileInfo->getPathname();
             $relative = ltrim(substr($absolutePath, strlen($directory)), DIRECTORY_SEPARATOR);
             $zipPath = $zipPrefix . '/' . str_replace(DIRECTORY_SEPARATOR, '/', $relative);
-            if (!$zip->addFile($zipPath, $absolutePath)) {
+            if ($fileInfo->isDir()) {
+                if (!$zip->addFromString($zipPath . '/', '')) {
+                    return false;
+                }
+                continue;
+            }
+            $size = $fileInfo->isFile() ? $fileInfo->getSize() : false;
+            if ($size === false || $bytes + $size > self::MAX_ZIP_BYTES || !$zip->addFile($zipPath, $absolutePath)) {
                 return false;
             }
+            $bytes += $size;
         }
         return true;
     }

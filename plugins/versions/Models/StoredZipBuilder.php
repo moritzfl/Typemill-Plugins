@@ -35,7 +35,7 @@ final class StoredZipBuilder
         }
 
         $data = file_get_contents($filePath);
-        if ($data === false) {
+        if ($data === false || strlen($data) !== filesize($filePath)) {
             return false;
         }
 

@@ -62,7 +62,7 @@ class VersionExportServiceTest extends TestCase
         $records = new VersionRecordRepository($storage, 'versions');
         $service = new VersionExportService();
 
-        $options = ExportOptions::defaults(['files', 'live']);
+        $options = ExportOptions::defaults(['files', 'live', 'files']);
         $download = $service->createFullExport($records, $storage, $options);
         $this->assertNotNull($download);
         $this->assertSame('application/zip', $download['mime_type']);
@@ -84,6 +84,17 @@ class VersionExportServiceTest extends TestCase
         $this->assertSame(['content', 'media', 'versions', 'recycle_bin'], $manifest['includes']);
         $this->assertSame(['files', 'live'], $manifest['media_folders']);
         $this->assertTrue($manifest['include_recycle_bin']);
+        $this->assertSame(1, $manifest['content_files']);
+        $this->assertSame(2, $manifest['media_files']);
+        $this->assertSame(5, $manifest['total_files']);
+        $this->assertSame($zip->numFiles - 1, $manifest['total_files']);
+        $bytes = 0;
+        for ($i = 0; $i < $zip->numFiles; $i++) {
+            if ($zip->getNameIndex($i) !== 'manifest.json') {
+                $bytes += strlen($zip->getFromIndex($i));
+            }
+        }
+        $this->assertSame($bytes, $manifest['total_bytes']);
         $this->assertSame("# Welcome\n", $zip->getFromName('content/welcome.md'));
         $this->assertSame('%PDF-sample', $zip->getFromName('media/files/guide.pdf'));
         $this->assertSame('jpeg-data', $zip->getFromName('media/live/published.jpg'));
@@ -132,6 +143,16 @@ class VersionExportServiceTest extends TestCase
 
         $zip->close();
         unlink($zipPath);
+    }
+
+    public function testMissingSelectedFolderOrUnreadableMemberAbortsExport(): void
+    {
+        $storage = new ExportStorageDouble($this->root . '/content', $this->root . '/media/files', $this->root . '/data');
+        $records = new VersionRecordRepository($storage);
+        $service = new VersionExportService();
+        self::assertNull($service->createFullExport($records, $storage, ExportOptions::defaults(['files', 'missing'])));
+        symlink('missing', $this->root . '/content/missing.md');
+        self::assertNull($service->createFullExport($records, $storage, ExportOptions::defaults(['files'])));
     }
 
     public function testListMediaSubfoldersIgnoresHiddenAndTemporaryFolders(): void

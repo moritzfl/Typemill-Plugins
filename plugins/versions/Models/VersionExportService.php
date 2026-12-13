@@ -116,6 +116,7 @@ class VersionExportService
             'content_files' => 0,
             'media_files' => 0,
         ];
+        $mediaFolders = array_values(array_unique($options->mediaFolders));
         $pageRecordsExported = 0;
         $assetRecordsExported = 0;
 
@@ -143,17 +144,18 @@ class VersionExportService
             }
 
             $mediaRoot = $this->resolveMediaRoot($storage);
-            if ($mediaRoot !== null && $options->mediaFolders !== []) {
+            if ($mediaFolders !== []) {
                 $before = $stats['files'];
-                foreach (array_unique($options->mediaFolders) as $folder) {
-                    if (!$this->isValidMediaSubfolderName($folder) || $this->shouldSkipMediaSubfolder($folder)) {
-                        continue;
+                foreach ($mediaFolders as $folder) {
+                    if ($mediaRoot === null || !$this->isValidMediaSubfolderName($folder) || $this->shouldSkipMediaSubfolder($folder)) {
+                        return null;
                     }
 
                     $subdir = $mediaRoot . DIRECTORY_SEPARATOR . $folder;
-                    if (is_dir($subdir)) {
-                        $this->addDirectoryToZip($zip, $subdir, 'media/' . $folder, $stats);
+                    if (!is_dir($subdir) || is_link($subdir)) {
+                        throw new \RuntimeException('Cannot export media folder: ' . $folder);
                     }
+                    $this->addDirectoryToZip($zip, $subdir, 'media/' . $folder, $stats);
                 }
                 $stats['media_files'] = $stats['files'] - $before;
             }
@@ -200,7 +202,7 @@ class VersionExportService
         }
 
         $includes = ['content'];
-        if ($options->mediaFolders !== []) {
+        if ($mediaFolders !== []) {
             $includes[] = 'media';
         }
         $includes[] = 'versions';
@@ -214,7 +216,7 @@ class VersionExportService
             'exported_at' => gmdate('c'),
             'plugin' => 'versions',
             'includes' => $includes,
-            'media_folders' => $options->mediaFolders,
+            'media_folders' => $mediaFolders,
             'include_recycle_bin' => $options->includeRecycleBin,
             'content_files' => $stats['content_files'],
             'media_files' => $stats['media_files'],
@@ -298,15 +300,18 @@ class VersionExportService
         );
 
         foreach ($iterator as $fileInfo) {
-            if (!$fileInfo instanceof \SplFileInfo || !$fileInfo->isFile()) {
-                continue;
-            }
-
             $absolutePath = $fileInfo->getPathname();
             $relativePath = ltrim(substr($absolutePath, strlen($directory)), DIRECTORY_SEPARATOR);
             $relativePath = str_replace('\\', '/', $relativePath);
 
             if ($this->shouldSkipExportPath($relativePath)) {
+                continue;
+            }
+
+            if ($fileInfo->isLink() || (!$fileInfo->isFile() && !$fileInfo->isDir())) {
+                throw new \RuntimeException('Unsupported archive member: ' . $relativePath);
+            }
+            if ($fileInfo->isDir()) {
                 continue;
             }
 
@@ -396,7 +401,7 @@ class VersionExportService
 
     private function isValidMediaSubfolderName(string $name): bool
     {
-        return (bool) preg_match('/^[A-Za-z0-9._-]+$/', $name);
+        return (bool) preg_match('/^[A-Za-z0-9_-][A-Za-z0-9._-]*$/D', $name);
     }
 
     private function shouldSkipMediaSubfolder(string $name): bool

@@ -90,6 +90,18 @@ class FileManagerTransferTest extends TestCase
         $this->assertSame('files.msg_transfer_exists', $manager->transferEntry('readme.txt', 'docs', true));
     }
 
+    public function testFolderDownloadPreservesEmptyDirectoriesAndRejectsUnreadableMembers(): void
+    {
+        $manager = $this->makeManager();
+        $path = $manager->getRootPath() . '/docs';
+        mkdir($path . '/empty');
+        $download = $manager->createFolderZip('docs');
+        self::assertStringContainsString('docs/note.txt', $download['content']);
+        self::assertStringContainsString('docs/empty/', $download['content']);
+        symlink('missing', $path . '/unreadable');
+        self::assertNull($manager->createFolderZip('docs'));
+    }
+
     private function makeManager(): FileManager
     {
         return new FileManager($this->root);
