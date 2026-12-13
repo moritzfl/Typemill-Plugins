@@ -11,6 +11,20 @@ See [Installation in the project README](../../README.md#installation).
 Select **Lucid** under **System → Themes**. There is no build step — the stylesheet is plain CSS with
 custom properties.
 
+## Portfolio homepage
+
+Set the primary button to **Browse projects** and `/projects`. Under **Homepage Section Tiles**,
+add one published navigation path per line to **Featured projects**, for example:
+
+```text
+/projects/editor | Desktop | Edit and annotate documents offline.
+/projects/reader | Web
+```
+
+The page name links the entire card. Omit the purpose to reuse its description.
+Missing or hidden pages are skipped. Disable **Section tiles** to show only the
+curated projects, or leave it enabled for a second, automatic section index.
+
 ## Design tokens
 
 The theme is built on one strict typographic system rather than ad-hoc values:

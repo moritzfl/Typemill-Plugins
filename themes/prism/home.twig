@@ -38,7 +38,17 @@
   </section>
 {% endif %}
 
-{% if (theme.showCards ?? true) and navigation|length > 0 %}
+{% set cards = navigation %}
+{% if (theme.showCards ?? true) and theme.cardPaths|default('')|trim %}
+  {% set cards = {} %}
+  {% for path in theme.cardPaths|split("\n")|map(line => line|trim) %}
+    {% if path and cards[path] is not defined %}
+      {% set destination = getPageList(navigation, path) %}
+      {% if destination %}{% set cards = cards|merge({(path): destination}) %}{% endif %}
+    {% endif %}
+  {% endfor %}
+{% endif %}
+{% if (theme.showCards ?? true) and cards|length > 0 %}
   <section class="pr-section pr-section--alt">
     <div class="pr-container">
       {% if theme.cardsEyebrow %}
@@ -53,7 +63,7 @@
       {% endif %}
 
       <ul class="pr-grid">
-        {% for element in navigation %}
+        {% for element in cards %}
           {# The page's own description, or the size of a folder, or nothing at
              all - an empty paragraph stretched by `flex` hollowed out the card. #}
           {% set meta = getPageMeta(settings, element).meta|default({}) %}

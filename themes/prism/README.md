@@ -12,6 +12,13 @@ See [Installation in the project README](../../README.md#installation).
 Select **Prism** under **System → Themes**. There is no build step — the stylesheet is plain CSS with
 custom properties.
 
+## Choosing homepage cards
+
+**Homepage Cards → Selected destinations** accepts one navigation path per
+line, such as `/docs/getting-started` or `/changelog`. Cards follow this order;
+missing, hidden and duplicate paths are skipped. Leave it empty for an automatic
+card per top-level section.
+
 ## Design tokens
 
 | Token | Value |

@@ -16,6 +16,7 @@ settings:
   heroLinkTarget: ''
   heroPlain: false
   showCards: true
+  cardPaths: ''
   cardsEyebrow: ''
   cardsTitle: ''
   cardsLead: ''
@@ -189,7 +190,13 @@ forms:
         showCards:
           type: checkbox
           label: 'Section cards'
-          checkboxlabel: 'Show a numbered card for each top-level section'
+          checkboxlabel: 'Show numbered cards on the homepage'
+        cardPaths:
+          type: textarea
+          label: 'Selected destinations'
+          description: 'One published navigation path per line, in display order. Leave blank for all top-level sections.'
+          placeholder: '/docs/getting-started'
+          css: 'lg:w-full'
         cardsEyebrow:
           type: text
           label: 'Cards eyebrow'

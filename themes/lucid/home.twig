@@ -24,10 +24,10 @@
     {% if (theme.heroBtnLabel and theme.heroBtnLink) or (theme.heroLinkLabel and theme.heroLinkTarget) %}
       <div class="lc-hero__actions">
         {% if theme.heroBtnLabel and theme.heroBtnLink %}
-          <a class="lc-btn" href="{{ theme.heroBtnLink|e }}">{{ theme.heroBtnLabel|e }}</a>
+          <a class="lc-btn" href="{{ (theme.heroBtnLink starts with '/' ? base_url ~ theme.heroBtnLink : theme.heroBtnLink)|e }}">{{ theme.heroBtnLabel|e }}</a>
         {% endif %}
         {% if theme.heroLinkLabel and theme.heroLinkTarget %}
-          <a class="lc-link" href="{{ theme.heroLinkTarget|e }}">{{ theme.heroLinkLabel|e }}</a>
+          <a class="lc-link" href="{{ (theme.heroLinkTarget starts with '/' ? base_url ~ theme.heroLinkTarget : theme.heroLinkTarget)|e }}">{{ theme.heroLinkLabel|e }}</a>
         {% endif %}
       </div>
     {% endif %}
@@ -41,8 +41,39 @@
   </div>
 </section>
 
+{% set projects = {} %}
+{% for line in theme.featuredProjects|default('')|split("\n") %}
+  {% set fields = line|split('|', 3)|map(field => field|trim) %}
+  {% set path = fields[0] %}
+  {% if path and projects[path] is not defined %}
+    {% set projectItem = getPageList(navigation, path) %}
+    {% if projectItem %}
+      {% set projects = projects|merge({(path): {
+        item: projectItem, platform: fields[1]|default(''),
+        purpose: fields[2]|default('') ?: getPageMeta(settings, projectItem).meta.description|default('')
+      }}) %}
+    {% endif %}
+  {% endif %}
+{% endfor %}
+{% if projects %}
+  <section class="lc-section lc-section--alt lc-projects">
+    <div class="lc-container">
+      <h2 class="lc-section__title">{{ theme.projectsTitle|default(translate('Featured projects'))|e }}</h2>
+      <ul class="lc-tiles">
+        {% for featured in projects %}
+          <li class="lc-tile">
+            <h3 class="lc-tile__title"><a class="lc-tile__link" href="{{ featured.item.urlRel|e }}">{{ featured.item.name|e }}</a></h3>
+            {% if featured.purpose %}<p class="lc-tile__text">{{ featured.purpose|e }}</p>{% endif %}
+            {% if featured.platform %}<span class="lc-tile__action">{{ featured.platform|e }}</span>{% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+    </div>
+  </section>
+{% endif %}
+
 {% if content|trim %}
-  <section class="lc-section lc-section--alt">
+  <section class="lc-section lc-section--alt lc-home-content">
     <div class="lc-container">
       <div class="lc-article">
         <div class="lc-prose">{{ content }}</div>

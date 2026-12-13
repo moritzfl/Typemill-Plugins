@@ -816,6 +816,24 @@ a.lc-link {
 
 /* ── Tiles ────────────────────────────────────────────────────────── */
 
+/* Preserve the Search mount: the band expands as soon as results arrive. */
+.lc-home-content:not(:has(.lc-prose > :not(hr, #searchresult), #searchresult:not(:empty))) {
+    display: none;
+}
+
+.lc-home-content .lc-prose:not(:has(> :not(hr, #searchresult))) > hr {
+    display: none;
+}
+
+.lc-projects .lc-tile__text {
+    display: block;
+}
+
+.lc-projects .lc-tile__action {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
 .lc-tiles {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));

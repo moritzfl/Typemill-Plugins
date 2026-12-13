@@ -15,6 +15,8 @@ settings:
   heroLinkLabel: ''
   heroLinkTarget: ''
   showTiles: true
+  featuredProjects: ''
+  projectsTitle: ''
   tilesTitle: ''
   tilesLead: ''
   tilesLinkLabel: ''
@@ -161,6 +163,15 @@ forms:
       type: fieldset
       legend: 'Homepage Section Tiles'
       fields:
+        projectsTitle:
+          type: text
+          label: 'Featured projects heading'
+        featuredProjects:
+          type: textarea
+          label: 'Featured projects'
+          placeholder: '/projects/editor | Desktop | Edit documents offline.'
+          description: 'One per line: page path | platform | purpose. Use published pages from the menu. Leave the purpose blank to use the page description.'
+          css: 'lg:w-full'
         showTiles:
           type: checkbox
           label: 'Section tiles'

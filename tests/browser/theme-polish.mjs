@@ -27,6 +27,40 @@ function clear() {
     }
 }
 
+async function assertCuratedCards(page, theme, yaml, homeFiles) {
+    const lucid = theme === 'lucid'
+    const key = lucid ? 'featuredProjects' : 'cardPaths'
+    const first = galleryUrl + '/note'
+    const custom = lucid ? ' | Desktop | Read offline.' : ''
+    const paths = [first + custom, galleryUrl, first, '/missing-destination', url]
+    const plain = yaml.replace(/^themes:\n(?:[ \t]+.*\n|\n)*/m, '')
+    write(settings, `${plain}\nthemes:\n    ${theme}:\n        blog: false\n        showTiles: false\n`
+        + `        heroBtnLabel: Browse projects\n        heroBtnLink: ${galleryUrl}\n`
+        + `        ${key}: ${JSON.stringify(paths.join('\n'))}\n`)
+    write(homeFiles[0], '# Projects\n\n---\n')
+    write(homeFiles[1], 'meta:\n    title: Projects\n    heroimage: themes/atelier/atelier.png\n')
+    clear()
+    await page.setViewport({ width: 375, height: 800 })
+    await page.goto(base + '/', { waitUntil: 'networkidle2' })
+    const cards = lucid ? '.lc-projects .lc-tile' : '.pr-grid .pr-card'
+    assert.deepEqual(await page.$$eval(cards, nodes => nodes.map(node =>
+        [...node.querySelectorAll('a')].map(link => link.pathname))), [[first], [galleryUrl]], `${theme}: curated destinations`)
+    if (lucid) {
+        assert.match(await page.$eval(cards, node => node.innerText), /Read offline\.[\s\S]*Desktop/)
+        assert(await page.evaluate(() => document.querySelector('.lc-hero__actions').getBoundingClientRect().bottom
+            <= document.querySelector('.lc-hero__media').getBoundingClientRect().top))
+        assert(await page.$eval('.lc-home-content', section => {
+            const mount = document.createElement('div')
+            mount.id = 'searchresult'
+            section.querySelector('.lc-prose').append(mount)
+            const collapsed = section.offsetHeight === 0
+            mount.textContent = 'Search results'
+            return collapsed && section.offsetHeight > 0
+        }), 'Lucid: separator or empty search mount takes up space')
+    }
+    console.log(`ok: curated homepage (${theme}, order, duplicates, unpublished paths and single links)`)
+}
+
 async function main() {
     const original = readFileSync(settings)
     const homeFiles = ['index.md', 'index.yaml'].map(name => join(root, 'content', name))
@@ -39,7 +73,7 @@ async function main() {
     try {
         mkdirSync(gallery)
         write(join(gallery, 'index.md'), '# Selected writing\n\nA small collection of illustrated notes.\n')
-        write(join(gallery, 'index.yaml'), 'meta:\n    title: Selected writing\n    navtitle: Gallery\n    contains: posts\n    hide: true\n    noindex: true\n')
+        write(join(gallery, 'index.yaml'), 'meta:\n    title: Selected writing\n    navtitle: Gallery\n    contains: posts\n    noindex: true\n')
         write(join(gallery, '20260927-note.md'), '# A quieter website\n\nThe article behind the thumbnail.\n')
         write(join(gallery, '20260927-note.yaml'), 'meta:\n    title: A quieter website\n    heroimage: themes/atelier/atelier.png\n    heroimagealt: Theme preview\n    noindex: true\n')
         write(stem + '.md', `# ${title}\n\nA page should fit its screen even when a title or site name is unusually long.\n\n## A clear next step\n\nA second paragraph keeps the ordinary reading layout in view.\n`)
@@ -86,6 +120,7 @@ async function main() {
                 }
             }
             console.log(`checked: long names and mobile controls (${theme})`)
+            if (theme === 'lucid' || theme === 'prism') await assertCuratedCards(page, theme, yaml, homeFiles)
 
             if (theme === 'atelier' || theme === 'medium') {
                 await page.setViewport({ width: 390, height: 900 })
