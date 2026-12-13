@@ -85,8 +85,8 @@ class PageSnapshotService
         $files = [];
         $totalBytes = 0;
         foreach ($iterator as $file) {
-            if (!$file->isFile()) {
-                continue;
+            if ($file->isLink() || !$file->isFile()) {
+                throw new \RuntimeException('Cannot snapshot this page folder completely.');
             }
 
             if (count($files) >= self::MAX_SNAPSHOT_FILES) {

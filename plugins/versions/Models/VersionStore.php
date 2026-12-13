@@ -507,8 +507,22 @@ class VersionStore
             ];
         }
 
+        // Check the whole group before reading its surviving bytes. A single
+        // legacy filename can stand for live, thumbnail and original at once.
+        $locations = [];
+        foreach ($version['snapshot_files'] as $file) {
+            if (is_string($file['snapshot_key'] ?? null)) {
+                $locations[$file['snapshot_key']][] = $file['location'] ?? 'contentFolder';
+            }
+        }
+        foreach ($locations as $group) {
+            if (count($group) > 1) {
+                return ['success' => false, 'message' => 'Shared snapshot for ' . implode(', ', $group)
+                    . '. Regenerate the image variants or recover them from a separate backup.'];
+            }
+        }
+
         $operations = [];
-        $keys = [];
         foreach ($version['snapshot_files'] as $file) {
             $filePath = str_replace('\\', '/', (string) ($file['path'] ?? ''));
             if (!$this->isValidSnapshotPath($filePath)) {
@@ -516,13 +530,6 @@ class VersionStore
             }
 
             $location = $file['location'] ?? 'contentFolder';
-            if (isset($file['snapshot_key'])) {
-                $key = $file['snapshot_key'];
-                if (isset($keys[$key])) {
-                    return ['success' => false, 'message' => "Shared snapshot for {$keys[$key]} and $location. Regenerate the image variants or recover them from a separate backup."];
-                }
-                $keys[$key] = $location;
-            }
             $content = $this->assetVersions->readSnapshotFileContent($file);
             if ($content === null) {
                 return ['success' => false, 'message' => 'A deleted snapshot is missing, unreadable or damaged.'];

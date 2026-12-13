@@ -120,15 +120,40 @@ class MediaFilesTrashTest extends TestCase
         $storage->writeFile('dataFolder', 'versions/snapshots/legacy/v1', 'a.jpg', 'original');
         $file = ['path' => 'a.jpg', 'snapshot_path' => '/old/versions/snapshots/legacy/v1/a.jpg'];
         $record = ['versions' => [['id' => 'v1', 'snapshot_files' => [
-            $file + ['location' => 'liveFolder'], $file + ['location' => 'originalFolder'],
+            $file + ['location' => 'liveFolder'], $file + ['location' => 'thumbsFolder'], $file + ['location' => 'originalFolder'],
         ]]], 'deleted' => ['version_id' => 'v1']];
         self::assertTrue($repo->saveAssetRecord('legacy', $record));
-        self::assertFalse($store->restoreDeletedEntry('legacy', 'v1', true, 'asset')['success']);
+        $restore = $store->restoreDeletedEntry('legacy', 'v1', true, 'asset');
+        self::assertFalse($restore['success']);
+        self::assertStringContainsString('liveFolder, thumbsFolder, originalFolder', $restore['message']);
         self::assertFalse($storage->checkFile('liveFolder', '', 'a.jpg'));
-        array_shift($record['versions'][0]['snapshot_files']);
+        $record['versions'][0]['snapshot_files'] = [$file + ['location' => 'originalFolder', 'size' => 8]];
         self::assertTrue($repo->saveAssetRecord('legacy', $record));
+        $storage->writeFile('dataFolder', 'versions/snapshots/legacy/v1', 'a.jpg', 'short');
+        self::assertFalse($store->restoreDeletedEntry('legacy', 'v1', false, 'asset')['success']);
+        $storage->writeFile('dataFolder', 'versions/snapshots/legacy/v1', 'a.jpg', 'original');
         self::assertTrue($store->restoreDeletedEntry('legacy', 'v1', false, 'asset')['success']);
         self::assertSame('original', $storage->getFile('originalFolder', '', 'a.jpg'));
+    }
+
+    public function testOneFileAndEmptyFoldersRemainFolders(): void
+    {
+        $this->setUpRoots();
+        $storage = new TestFileFolderStorage($this->fileRoot, $this->dataRoot);
+        $store = new VersionStore($storage);
+        $storage->writeFile('fileFolder', 'bundle/sub', 'one.txt', 'one');
+        $storage->createFolder('fileFolder', 'empty');
+        foreach (['bundle' => 'bundle/sub/one.txt', 'empty' => 'empty/'] as $folder => $member) {
+            $result = $this->makeStore()->storeMediaFilesDeletion($folder, 'admin', 1, 'Admin', 'v1');
+            $id = $result['record_id'];
+            $this->removeDir("$this->fileRoot/$folder");
+            $download = $store->createTrashDownloadPackage($id, 'v1', 'asset');
+            self::assertSame('application/zip', $download['mime_type']);
+            self::assertStringContainsString($member, $download['content']);
+            self::assertTrue($store->restoreDeletedEntry($id, 'v1', false, 'asset')['success']);
+            self::assertDirectoryExists("$this->fileRoot/$folder");
+        }
+        self::assertSame('one', $storage->getFile('fileFolder', 'bundle/sub', 'one.txt'));
     }
 
     public function testIncompleteFolderCannotOverwriteOrConsumeTrash(): void

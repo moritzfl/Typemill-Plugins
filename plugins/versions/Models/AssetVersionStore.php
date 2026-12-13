@@ -297,7 +297,7 @@ class AssetVersionStore
                 return [];
             }
             if (isset($file['snapshot_key'])) {
-                if (isset($keys[$file['snapshot_key']])) {
+                if (!is_string($file['snapshot_key']) || isset($keys[$file['snapshot_key']])) {
                     return [];
                 }
                 $keys[$file['snapshot_key']] = true;
@@ -445,8 +445,9 @@ class AssetVersionStore
                 return null;
             }
             $path = $this->getSnapshotBasePath() . '/' . $key;
-            $content = is_file($path) ? @file_get_contents($path) : false;
-            if ($content === false || (isset($file['sha256']) && hash('sha256', $content) !== $file['sha256'])) {
+            $content = is_file($path) && !is_link($path) ? @file_get_contents($path) : false;
+            if ($content === false || (isset($file['size']) && strlen($content) !== $file['size'])
+                || (isset($file['sha256']) && hash('sha256', $content) !== $file['sha256'])) {
                 return null;
             }
             return $content;
