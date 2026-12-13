@@ -555,14 +555,19 @@ async function assertRepositoryLink(page) {
 async function assertPageWithoutRepository(page) {
     writePage({ repository: '', position: 'replace' })
 
+    const requests = []
+    const record = request => requests.push(new URL(request.url()).pathname)
+    page.on('request', record)
     const result = await read(page)
+    await page.waitForFunction(() => document.readyState === 'complete')
+    page.off('request', record)
 
     assert(result.status === 200, `no repository: the page answered with HTTP ${result.status}`)
     assert(result.bodyText.includes(OWN_TEXT), 'no repository: the page lost its own content')
     assert(result.readmeText === null, 'no repository: a readme was rendered anyway')
     assert(!await page.$('pre code'), 'Expected a code-free page')
-    assert(!await page.evaluate(() => performance.getEntriesByType('resource').some(entry =>
-        entry.name.includes('/syntax/public/') || entry.name.includes('/readmemd/public/mermaid'))), 'Unneeded rendering engine fetched')
+    const engines = requests.filter(path => /\/plugins\/(?:syntax\/public\/|readmemd\/(?:assets\/|js\/enrich\.js))/.test(path))
+    assert(!engines.length, `Unneeded rendering engine fetched: ${engines}`)
 }
 
 async function login(page) {
