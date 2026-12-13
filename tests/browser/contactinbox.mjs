@@ -268,6 +268,7 @@ try {
     await admin.type('.ci-options [name=notice]', 'Details <b>stay private</b>')
     await admin.type('.ci-options [name=policy]', '/privacy')
     await admin.type('.ci-options [name=consent]', 'I have read the notice')
+    await admin.select('[name=challenge]', 'math')
     await admin.click('.ci-add')
     await admin.type('[name=extraLabel]', 'Club')
     await admin.click('[name=extraRequired]')
@@ -280,7 +281,12 @@ try {
     assert.match(await customized.evaluate(node => node.textContent), /Question about/)
     assert.equal(await customized.$eval('small a', el => el.getAttribute('href')), '/privacy')
     const fields = { user_email: 'person@example.org', user_message: text, user_subject: 'Membership', user_extra_0: 'Club A' }
-    assert.equal((await post(fields)).status, 422)
+    const wrong = await post({ ...fields, user_consent: 'yes', user_challenge: 'wrong' })
+    assert.equal(wrong.status, 422)
+    assert.match(wrong.message, /spam protection/)
+    const [, a, b] = (await customized.$eval('.ci-challenge', el => el.innerText)).match(/(\d+) \+ (\d+)/)
+    fields.user_challenge = String(Number(a) + Number(b))
+    assert.equal((await post(fields)).status, 422, 'Missing confirmation accepted')
     const custom = await post({ ...fields, user_consent: 'yes' })
     assert.equal(custom.status, 200)
     assert.match(Buffer.from(messages.at(-1).body.split('\r\n\r\n')[1], 'base64').toString(), /Club: Club A/)
@@ -289,6 +295,19 @@ try {
     assert.match(await admin.$eval('.ci-row', el => el.innerText), /I have read the notice/)
     assert.match(await admin.$eval('.ci-extra', el => el.innerText), /Club: Club A/)
     console.log('ok: per-form fields, safe notice, stale form rejection and required confirmation')
+
+    await admin.$eval('.ci-targets', el => { el.open = true })
+    await admin.click('.ci-target:nth-of-type(2) button:nth-child(2)')
+    await admin.click('.ci-options summary')
+    await admin.select('[name=challenge]', 'image')
+    await click('.ci-targets .ci-primary')
+    await visit()
+    assert(await visitor.$eval('.ci-challenge img', img => img.src.startsWith('data:image/') && img.naturalWidth === 210))
+    for (let i = 0; i < 5; i++) {
+        assert.equal((await post({ ...fields, user_consent: 'yes', user_challenge: 'wrong' })).status, 422)
+    }
+    assert.equal((await post({})).status, 403)
+    console.log('ok: local text and image CAPTCHA, wrong-answer limits')
 
     writeFileSync(user, readFileSync(user, 'utf8').replace('userrole: administrator', 'userrole: manager'))
     assert.equal(await admin.evaluate(async () => (await fetch('/api/v1/contactinbox/state', { headers: { 'X-Session-Auth': 'true' } })).status), 403)

@@ -15,6 +15,10 @@ PRIVACY_NOTICE: Datenschutzhinweis
 PRIVACY_POLICY_LINK: Link zur Datenschutzerklärung
 REQUIRED_CHECKBOX_TEXT_LEAVE_BLANK_TO_OMIT: Text der Pflichtbestätigung (leer lassen zum Ausblenden)
 CONFIRMED: Bestätigt
+LOCAL_SPAM_PROTECTION: Lokaler Spamschutz
+NO_CAPTCHA: Kein CAPTCHA
+TEXT_QUESTION_ADDITION: Textaufgabe (Addition)
+IMAGE_CAPTCHA_REQUIRES_GD: Bild-CAPTCHA (benötigt GD)
 CHECK_THE_FORM_SETTINGS_PRIVACY_LINKS_MUST_START_WITH_OR_HTTPS: 'Prüfen Sie die Formularfelder. Datenschutzlinks müssen mit / oder https:// beginnen.'
 MESSAGES_ARE_SAVED_LOCALLY_SET_UP_SMTP_WITH_TLS_IN_SYSTEM_→_EMAIL_TO_SEND_NOTIFICATIONS: 'Nachrichten werden lokal gespeichert. Richten Sie unter System → E-Mail SMTP mit TLS für Benachrichtigungen ein.'
 RETRIES_DEPEND_ON_PAGE_VISITS_SCHEDULE_PLUGINS_CONTACTINBOX_WORKER_PHP_EVERY_MINUTE_FOR_RELIABLE_DELIVERY: 'Wiederholungen hängen von Seitenaufrufen ab. Führen Sie plugins/contactinbox/worker.php für zuverlässigen Versand jede Minute aus.'

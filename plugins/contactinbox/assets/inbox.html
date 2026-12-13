@@ -66,6 +66,13 @@
                             <label>{{ t('Privacy notice') }}<textarea name="notice" rows="3" maxlength="1500" v-model.trim="draft.form.notice"></textarea></label>
                             <label>{{ t('Privacy policy link') }}<input name="policy" maxlength="512" placeholder="/privacy" v-model.trim="draft.form.policy"></label>
                             <label>{{ t('Required checkbox text (leave blank to omit)') }}<input name="consent" maxlength="300" v-model.trim="draft.form.consent"></label>
+                            <label>{{ t('Local spam protection') }}
+                                <select name="challenge" v-model="draft.form.challenge">
+                                    <option value="off">{{ t('No CAPTCHA') }}</option>
+                                    <option value="math">{{ t('Text question (addition)') }}</option>
+                                    <option value="image">{{ t('Image CAPTCHA (requires GD)') }}</option>
+                                </select>
+                            </label>
                         </fieldset>
                     </details>
                     <div class="ci-actions">

@@ -45,6 +45,7 @@ return <<<HTML
         <label>$message<textarea required name="user_message" rows="6" maxlength="5000"></textarea></label>
         <small>$notice</small>
         $consent
+        $challenge
         <button type="submit">$send</button>
     </fieldset>
     <div role="status" tabindex="-1"></div>

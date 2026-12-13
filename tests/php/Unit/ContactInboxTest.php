@@ -4,6 +4,7 @@ namespace Tests\Unit;
 
 use PDO;
 use PHPUnit\Framework\TestCase;
+use Plugins\contactinbox\Models\Challenge;
 use Plugins\contactinbox\Models\Form;
 use Plugins\contactinbox\Models\Inbox;
 use Plugins\contactinbox\Models\Submission;
@@ -84,6 +85,20 @@ final class ContactInboxTest extends TestCase
         self::assertSame([['label' => 'Phone', 'value' => '1234']], $data['extra']);
         self::assertTrue($this->inbox->changeDestination('team', self::MAILBOX, self::MAILBOX, $form));
         self::assertSame('expired', $this->receive('stale'));
+    }
+
+    public function testChallengeAnswerIsStableAcrossRetriesAndSeparateFromVisitorInput(): void
+    {
+        $key = random_bytes(32);
+        $markup = Challenge::render('math', $key, 'first', true);
+        self::assertSame(1, preg_match('/(\d+) \+ (\d+)/', $markup, $matches));
+        $answer = (string) ((int) $matches[1] + (int) $matches[2]);
+        self::assertTrue(Challenge::matches('math', $key, 'first', $answer));
+        self::assertSame($markup, Challenge::render('math', $key, 'first', true));
+        self::assertFalse(Challenge::matches('image', $key, 'first', $answer));
+        self::assertFalse(Challenge::matches('math', $key, 'first', [$answer]));
+        self::assertFalse(Challenge::matches('math', $key, 'first', ''));
+        self::assertTrue(Challenge::matches('off', $key, 'first', null));
     }
 
     public function testLostResponseIsIdempotentEvenAtRateLimitAndDeletionIsFinal(): void

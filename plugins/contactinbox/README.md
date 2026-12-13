@@ -52,6 +52,14 @@ Adding checkbox text requires visitors to confirm it. The original wording and
 link are saved with the message. Changes invalidate previously opened forms so
 the visitor can review the new requirements before submitting.
 
+**Local spam protection** is off by default. The text option asks a small
+addition question readable by assistive technology. It deters simple bots only.
+The image option uses PHP GD with Typemill's Gregwar CAPTCHA where FreeType is
+available, or GD's built-in font otherwise. Both options work without
+JavaScript or external services. Answers are tied to the signed form and session.
+After five wrong answers, copy the text and reload to get a new challenge.
+Rate limits and the honeypot remain active in all modes.
+
 ## Reliable retries
 
 The first attempt runs at the end of the submission request. After a failure,

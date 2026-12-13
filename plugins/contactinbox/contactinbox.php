@@ -2,6 +2,7 @@
 
 namespace Plugins\contactinbox;
 
+use Plugins\contactinbox\Models\Challenge;
 use Plugins\contactinbox\Models\Form;
 use Plugins\contactinbox\Models\Inbox;
 use Plugins\contactinbox\Models\Smtp;
@@ -117,6 +118,7 @@ class contactinbox extends Plugin
             header('Cache-Control: private, no-store');
             $_SESSION['contactinbox'] ??= bin2hex(random_bytes(32));
             $token = Submission::issue($_SESSION['contactinbox'], $target, $recipient);
+            $challenge = Challenge::render($form['challenge'], $_SESSION['contactinbox'], substr($token, 0, 24), $de);
             $base = '/' . trim($this->urlinfo()['basepath'], "/\\");
             $action = htmlspecialchars(rtrim($base, '/') . '/api/v1/contactinbox/submit', ENT_QUOTES, 'UTF-8');
             if (!$this->loaded) {
@@ -145,6 +147,16 @@ class contactinbox extends Plugin
             $destination = $inbox->destination($target);
             $id = Submission::reference($token, $key, $target, json_encode($destination, JSON_THROW_ON_ERROR));
             if (!$id || !$destination) { return $this->receipt($request, $response, 'expired', 403); }
+            $mode = $destination['form']['challenge'];
+            if ($mode !== 'off') {
+                $attempts = $_SESSION['contact_attempts'] ?? [];
+                if (($attempts[$id] ?? 0) >= 5) { return $this->receipt($request, $response, 'expired', 403); }
+                if (!Challenge::matches($mode, $key, $id, $input['user_challenge'] ?? null)) {
+                    $attempts[$id] = ($attempts[$id] ?? 0) + 1;
+                    $_SESSION['contact_attempts'] = array_slice($attempts, -32, null, true);
+                    return $this->receipt($request, $response, 'challenge', 422);
+                }
+            }
             $fields = Submission::fields($input, $destination['form']);
             if (!$fields) { return $this->receipt($request, $response, 'invalid', 422); }
             $result = $inbox->receive($id, $target, $destination['recipient'], $fields,
@@ -166,6 +178,7 @@ class contactinbox extends Plugin
             'expired' => ['This form has expired or was already used. Copy your text and reload the page.',
                 'Das Formular ist abgelaufen oder wurde bereits verwendet. Kopieren Sie Ihren Text und laden Sie die Seite neu.'],
             'invalid' => ['Please check all required fields and your email address.', 'Bitte prüfen Sie alle Pflichtfelder und Ihre E-Mail-Adresse.'],
+            'challenge' => ['Please check the answer to the spam protection question.', 'Bitte prüfen Sie die Antwort zum Spamschutz.'],
             'limited' => ['Too many messages. Please try again in 10 minutes.',
                 'Zu viele Nachrichten. Bitte versuchen Sie es in 10 Minuten erneut.'],
             'unavailable' => ['Could not save your message. Please try again later.',
@@ -228,7 +241,8 @@ class contactinbox extends Plugin
         $id = $params['id'] ?? '';
         $form = $params['form'] ?? Form::DEFAULTS;
         $original = $params['original'] ?? null;
-        if (!is_array($form) || ($original !== null && !is_array($original)) || !Form::valid($form)) {
+        if (!is_array($form) || ($original !== null && !is_array($original)) || !Form::valid($form)
+            || ($form['challenge'] === 'image' && !function_exists('imagepng'))) {
             return $this->json($response, ['error' => 'form']);
         }
         foreach ([$action, $target, $recipient, $previous, $id] as $value) {

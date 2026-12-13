@@ -7,12 +7,13 @@ final class Form
     public const DEFAULTS = [
         'nameMode' => 'required', 'subjectMode' => 'hidden',
         'name' => '', 'email' => '', 'subject' => '', 'message' => '', 'button' => '',
-        'notice' => '', 'policy' => '', 'consent' => '', 'extra' => [],
+        'notice' => '', 'policy' => '', 'consent' => '', 'extra' => [], 'challenge' => 'off',
     ];
 
     public static function valid(array $form): bool
     {
         if (array_diff_key($form, self::DEFAULTS) || array_diff_key(self::DEFAULTS, $form)) { return false; }
+        if (!in_array($form['challenge'], ['off', 'math', 'image'], true)) { return false; }
         foreach (['nameMode', 'subjectMode'] as $mode) {
             if (!in_array($form[$mode], ['hidden', 'optional', 'required'], true)) { return false; }
         }
