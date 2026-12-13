@@ -79,13 +79,24 @@ Browser suite (Puppeteer inside Docker — admin flows, maintained themes and si
 npm run test:browser
 ```
 
+`admin-pages.mjs` checks that an unreadable folder member prevents deletion.
+`theme-scale.mjs` checks blank titles, pagination metadata with and without Site Files,
+and sitemap dates for published content, homepage dependencies and drafts.
+`theme-polish.mjs` exercises curated cards, reader controls, gallery dimensions and
+reading time. `court-club.mjs` scrolls wide tables by keyboard at 320–390 px.
+`rueckenwind-ux.mjs` tests both sidebar and top navigation. `theme-contrast.mjs`
+measures rendered Link Buttons and highlighted tokens. `plugin-readmemd.mjs`
+checks public labels and requests for optional script bundles.
+
 `site-builder.mjs` exercises native block creation, drafts and publishing,
 portable layouts, shared footers, public-JSON restrictions and private design
 previews. `gitupdate-packages.mjs` installs, pins and removes real fixture packages
 through the dashboard using a temporary local HTTPS repository. It installs a
 temporary test CA in the disposable Docker container and removes it in `finally`.
+It also blocks a commit-record write after package replacement, then retries the update.
 `designpanel-ux.mjs` covers settings search, preset application, private interior-page
-previews, scroll retention, validation, save/discard, failed requests, stale responses,
+previews, mobile submenu clicks, scroll retention, validation, save/discard, simultaneous
+saves by independent sessions, failed requests, stale responses,
 native-editor handoff, 320–1440px layouts, mobile view switching, dark mode and German.
 `site-authoring-ux.mjs` covers title-based page selection (including duplicate titles,
 draft and restricted ancestors, folder permissions and keyboard operation),
@@ -99,6 +110,9 @@ revision conflicts, project/role isolation, JSON restore, footer placement and
 German/mobile/dark layouts. Set `LIBRARY_SHOTS` for screenshots. The PHPUnit export
 round-trip also verifies restoration of library IDs, drafts, published content,
 page references, footer assignments and media from the complete site archive.
+`MediaFilesTrashTest` extracts an export into a new installation, removes the
+source data and checks each restored image variant byte for byte. Run with
+PHP's `zip` extension to exercise these extraction tests.
 
 The library suite also exercises the installed Blox editor itself: click-to-edit,
 inline formatting, block-level draft saves, cancellation, inserting before the

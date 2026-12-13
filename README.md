@@ -279,8 +279,10 @@ Local test tooling lives in this repository:
 - `npm run test:php` — run PHP unit tests inside Docker
 - `npm run test:api` — run API integration tests (Vitest)
 - `npm run test` — run local PHP unit tests and API tests
+- `npm run test:browser` — run the browser suites serially against Docker Typemill
 
-See [`AGENTS.md`](AGENTS.md) for Docker URLs, login details, and API authentication notes.
+See the [testing guide](README_TESTING.md) for setup and coverage, and
+[`Agents.md`](Agents.md) for Docker URLs, login details, and API authentication notes.
 
 ## License
 
