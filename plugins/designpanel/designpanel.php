@@ -9,6 +9,7 @@ use Typemill\Models\User;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 use Typemill\Models\Settings;
+use Typemill\Models\StorageWrapper;
 use Typemill\Plugin;
 use Typemill\Static\Translations;
 
@@ -74,25 +75,22 @@ class designpanel extends Plugin
 
     private function definition(): array
     {
-        $settings = $this->getSettings();
-        $theme = $settings['theme'];
+        $model = new Settings();
+        $settings = $model->getUserSettings();
+        $theme = $settings['theme'] ?? $this->getSettings()['theme'];
         if (!in_array($theme, self::THEMES, true)) { throw new \InvalidArgumentException('Select a maintained theme in Themes first.'); }
-        $definition = (new Settings())->getObjectSettings('themesFolder', $theme);
+        $definition = $model->getObjectSettings('themesFolder', $theme);
+        $stored = $settings['themes'][$theme] ?? [];
         $fields = Schema::fields($definition['forms']['fields'] ?? []);
         return ['theme' => $theme, 'name' => $definition['name'] ?? $theme, 'fields' => $fields, 'presets' => $definition['readymades'] ?? [],
-            'values' => array_replace($definition['settings'] ?? [], $settings['themes'][$theme] ?? [])];
-    }
-
-    private function revision(string $theme): string
-    {
-        return hash('sha256', json_encode((new Settings())->getUserSettings()['themes'][$theme] ?? []));
+            'revision' => hash('sha256', json_encode($stored)),
+            'values' => array_replace($definition['settings'] ?? [], $stored)];
     }
 
     public function state(Request $request, Response $response, $args)
     {
         try {
             $state = $this->definition();
-            $state['revision'] = $this->revision($state['theme']);
             // Only return panel fields, never unrelated theme secrets or custom CSS.
             $keys = array_fill_keys(array_column($state['fields'], 'key'), true);
             $state['values'] = array_intersect_key($state['values'], $keys);
@@ -171,18 +169,25 @@ class designpanel extends Plugin
 
     public function save(Request $request, Response $response, $args)
     {
+        // Different editor sessions hold different PHP session locks.
+        $data = (new StorageWrapper('\Typemill\Models\Storage'))->getFolderPath('dataFolder');
+        $lock = $data ? @fopen($data . '/designpanel.lock', 'c') : false;
+        if (!$lock || !flock($lock, LOCK_EX)) {
+            return $this->json($response, ['message' => 'Could not lock theme settings.'], 500);
+        }
         try {
             $state = $this->definition();
             $params = (array) $request->getParsedBody();
-            if (($params['theme'] ?? '') !== $state['theme'] || ($params['revision'] ?? '') !== $this->revision($state['theme'])) {
+            if (($params['theme'] ?? '') !== $state['theme'] || ($params['revision'] ?? '') !== $state['revision']) {
                 return $this->json($response, ['message' => 'Theme settings changed elsewhere. Reload before saving.'], 409);
             }
             $values = Schema::validate((array) ($params['values'] ?? []), $state['fields']);
             $saved = (new Settings())->updateSettings(array_replace($state['values'], $values), 'themes', $state['theme']);
             if (!$saved) { return $this->json($response, ['message' => 'Could not save theme settings.'], 500); }
             unset($_SESSION['designpanel']);
-            return $this->json($response, ['message' => 'Theme settings saved.', 'revision' => $this->revision($state['theme'])]);
+            return $this->json($response, ['message' => 'Theme settings saved.', 'revision' => $this->definition()['revision']]);
         } catch (\InvalidArgumentException $e) { return $this->json($response, ['message' => $e->getMessage()], 422); }
+        finally { fclose($lock); }
     }
 
     private function json(Response $response, array $data, int $status = 200): Response

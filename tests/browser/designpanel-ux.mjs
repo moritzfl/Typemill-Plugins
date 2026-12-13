@@ -50,6 +50,13 @@ async function button(page, text) {
 async function screenshot(page, name) {
     if (shots) await page.screenshot({ path: join(shots, name + '.png'), fullPage: true })
 }
+async function login(page) {
+    await page.goto(base + '/tm/login', { waitUntil: 'networkidle2' })
+    await page.type('[name=username]', process.env.TM_USER || 'admin')
+    await page.type('[name=password]', process.env.TM_PASSWORD || 'Test1234!')
+    await Promise.all([page.waitForNavigation({ waitUntil: 'networkidle2' }), page.click('[type=submit]')])
+    assert(!page.url().includes('/tm/login'))
+}
 try {
     if (shots) mkdirSync(shots, { recursive: true })
     settings.theme = 'lucid'
@@ -67,11 +74,7 @@ try {
         if (message.type() === 'error' && !/favicon|designpanel\/(save|preview)|does-not-exist/.test(message.location().url || '')) errors.push(message.text())
     })
     await page.setViewport({ width: 1440, height: 1000 })
-    await page.goto(base + '/tm/login', { waitUntil: 'networkidle2' })
-    await page.type('[name=username]', process.env.TM_USER || 'admin')
-    await page.type('[name=password]', process.env.TM_PASSWORD || 'Test1234!')
-    await Promise.all([page.waitForNavigation({ waitUntil: 'networkidle2' }), page.click('[type=submit]')])
-    assert(!page.url().includes('/tm/login'))
+    await login(page)
     await page.goto(base + '/tm/designpanel', { waitUntil: 'networkidle2' })
     await ready(page)
     assert.match(await page.$eval('.dp__header', node => node.textContent), /Lucid · Settings for the active theme/)
@@ -214,6 +217,19 @@ try {
     for (const value of ['390px', '768px', '1280px']) {
         await page.select('#dp-width', value)
         assert.equal(await page.$eval('.dp iframe', node => node.getBoundingClientRect().width), parseInt(value))
+        if (value === '390px') {
+            const mobile = await (await page.$('.dp iframe')).contentFrame()
+            await mobile.click('[data-nav-toggle]')
+            const parent = await mobile.$('[data-nav-parent]')
+            const path = await parent.evaluate(link => link.pathname)
+            await parent.click()
+            assert.equal(await parent.evaluate(link => link.getAttribute('aria-expanded')), 'true')
+            await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+            assert.equal(await page.$eval('#dp-path', node => node.value), '/')
+            await parent.click()
+            await page.waitForFunction(path => document.querySelector('#dp-path').value === path, {}, path)
+            await ready(page)
+        }
     }
     await page.select('#dp-width', '100%')
     for (const width of [320, 390, 768, 1024, 1440]) {
@@ -247,6 +263,19 @@ try {
     await screenshot(page, 'designer-dark')
     writeFileSync(userFile, originalUser)
     console.log('ok: 320–1440px layouts, exact device widths, keyboard and dark palette')
+
+    // Both editors loaded the same revision; only the winner may replace it.
+    const context = await browser.createBrowserContext()
+    const other = await context.newPage()
+    await login(other)
+    const headers = { 'X-Session-Auth': 'true', 'Content-Type': 'application/json' }
+    const state = await page.evaluate(async headers => (await fetch('/api/v1/designpanel/state', { headers })).json(), headers)
+    const saves = await Promise.all([page, other].map((tab, i) => tab.evaluate(async (headers, body) =>
+        (await fetch('/api/v1/designpanel/save', { method: 'POST', headers, body: JSON.stringify(body) })).status,
+        headers, { theme: state.theme, revision: state.revision, values: { typeScale: 101 + i } })))
+    assert.deepEqual([...saves].sort(), [200, 409])
+    assert.equal(parse(readFileSync(settingsFile)).themes.lucid.typeScale, 101 + saves.indexOf(200))
+    await context.close()
 
     // Real language switch; Designer chrome must use Typemill's translation pipeline.
     settings.language = 'de'
