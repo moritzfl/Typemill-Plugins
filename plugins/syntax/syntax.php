@@ -63,7 +63,21 @@ class syntax extends Plugin
                 JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE
             ) . ';'
         );
-        $this->addJS('/syntax/public/syntax.min.js');
+        // Inspect the finished document, including server-rendered README blocks.
+        // Keep this a classic script: Linguist resolves assets via currentScript.
+        $src = rtrim($this->urlinfo()['baseurl'], '/') . '/plugins/syntax/public/syntax.min.js';
+        $this->addInlineJS(
+            '(function () {
+                function highlight() {
+                    if (!document.querySelector("pre > code")) return;
+                    var script = document.createElement("script");
+                    script.src = ' . json_encode($src, JSON_HEX_TAG) . ';
+                    document.head.appendChild(script);
+                }
+                if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", highlight);
+                else highlight();
+            })();'
+        );
     }
 
     /**
@@ -95,7 +109,8 @@ class syntax extends Plugin
             'failed' => 'Copy failed',
         ];
 
-        $language = strtolower((string) ($this->getSettings()['language'] ?? 'en'));
+        $settings = $this->getSettings();
+        $language = strtolower((string) (($settings['langattr'] ?? '') ?: ($settings['language'] ?? 'en')));
         $candidates = [];
         if (preg_match('/^([a-z]{2})(?:[_-][a-z]{2})?$/', $language, $match) === 1) {
             $candidates[] = $match[1];

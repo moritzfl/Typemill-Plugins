@@ -43,6 +43,8 @@ const CODE_SLUG = '94-theme-code-fixture'
 const CODE_URL = '/theme-code-fixture'
 const CODE_MARKDOWN = `# Theme code fixture
 
+[[Browse projects](/)]
+
 A paragraph that mentions \`inline code\` in the middle of a sentence, and a
 second mention of \`~/.config/opencode/opencode.json\` to make it longer.
 
@@ -523,6 +525,7 @@ async function main() {
                     // the half of this test that watches them would pass by
                     // measuring nothing at all. Shiki paints after load.
                     if (url === CODE_URL) {
+                        assert(await page.$('.link-button'), `${label}: Link Buttons did not render`)
                         await page.waitForSelector('pre.shiki span', { timeout: 15000 })
                         const tokens = await page.evaluate(
                             () => document.querySelectorAll('pre.shiki span').length

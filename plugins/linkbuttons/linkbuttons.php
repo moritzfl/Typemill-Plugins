@@ -17,12 +17,12 @@ class linkbuttons extends Plugin
 .link-button{
     display:inline-flex;align-items:center;gap:0.4em;
     padding:0.45em 1.1em;
-    background:#3893F8;color:#fff!important;
+    background:#2563eb;color:#fff!important;
     border-radius:0.4em;font-weight:500;font-size:0.9em;
     text-decoration:none!important;
     transition:background 0.15s;
 }
-.link-button:hover{background:#2563eb;}
+.link-button:hover,.link-button:focus-visible{background:#1d4ed8;}
 ';
 
     public function onHtmlLoaded($event)

@@ -426,9 +426,9 @@ function setLanguage(language) {
 
     writeFileSync(
         SETTINGS_FILE,
-        /^language:.*$/m.test(content)
-            ? content.replace(/^language:.*$/m, `language: ${language}`)
-            : `language: ${language}\n${content}`
+        /^langattr:.*$/m.test(content)
+            ? content.replace(/^langattr:.*$/m, `langattr: ${language}`)
+            : `langattr: ${language}\n${content}`
     )
     clearNavigationCache()
 }
@@ -541,6 +541,7 @@ async function assertRepositoryLink(page) {
 
     const german = await readLink(page)
     assert(german.label === 'Auf GitHub ansehen', `link: on a German site it reads "${german.label}"`)
+    assert(await page.evaluate(() => window.__SYNTAX__.labels.copy === 'Code kopieren'), 'Syntax ignored public language')
 
     setLanguage('en')
 
@@ -559,6 +560,9 @@ async function assertPageWithoutRepository(page) {
     assert(result.status === 200, `no repository: the page answered with HTTP ${result.status}`)
     assert(result.bodyText.includes(OWN_TEXT), 'no repository: the page lost its own content')
     assert(result.readmeText === null, 'no repository: a readme was rendered anyway')
+    assert(!await page.$('pre code'), 'Expected a code-free page')
+    assert(!await page.evaluate(() => performance.getEntriesByType('resource').some(entry =>
+        entry.name.includes('/syntax/public/') || entry.name.includes('/readmemd/public/mermaid'))), 'Unneeded rendering engine fetched')
 }
 
 async function login(page) {

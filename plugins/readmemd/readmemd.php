@@ -318,9 +318,10 @@ class readmemd extends Plugin
             return ['start' => '', 'end' => ''];
         }
 
+        $site = $this->getSettings();
         $html = (new RepositoryLink(__DIR__))->html(
             $reference,
-            (string) ($this->getSettings()['language'] ?? 'en'),
+            (string) (($site['langattr'] ?? '') ?: ($site['language'] ?? 'en')),
             (string) ($settings['link_label'] ?? '')
         );
 
