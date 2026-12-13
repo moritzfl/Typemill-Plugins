@@ -210,7 +210,7 @@ class files extends Plugin
         $data     = $params['data'] ?? '';
 
         $safeId = $this->sanitizeUploadId($uploadId);
-        if ($safeId === null || $index < 0 || $index >= self::MAX_CHUNKS || $total < 1 || $total > self::MAX_CHUNKS
+        if ($safeId === null || $index < 0 || $index >= $total || $total < 1 || $total > self::MAX_CHUNKS
             || !is_string($data) || $data === '' || strlen($data) > self::MAX_CHUNK_BYTES) {
             return $this->jsonResponse($response, [
                 'message' => 'files.msg_upload_failed',
@@ -218,19 +218,22 @@ class files extends Plugin
         }
 
         $tmpDir = $this->getTmpDir();
-        if (!is_dir($tmpDir)) {
-            mkdir($tmpDir, 0755, true);
+        if (!is_dir($tmpDir) && !@mkdir($tmpDir, 0755, true) && !is_dir($tmpDir)) {
+            return $this->jsonResponse($response, ['message' => 'files.msg_store_error'], 500);
         }
 
         $chunkPath = $tmpDir . '/' . $safeId . '.' . $index;
         $decoded = base64_decode($data, true);
-        if ($decoded === false) {
+        if ($decoded === false || $decoded === '') {
             return $this->jsonResponse($response, [
                 'message' => 'files.msg_upload_failed',
             ], 400);
         }
 
-        file_put_contents($chunkPath, $decoded);
+        if (@file_put_contents($chunkPath, $decoded, LOCK_EX) !== strlen($decoded)) {
+            @unlink($chunkPath);
+            return $this->jsonResponse($response, ['message' => 'files.msg_store_error'], 500);
+        }
 
         return $this->jsonResponse($response, [
             'received' => $index + 1,
@@ -268,43 +271,39 @@ class files extends Plugin
         $tmpDir = $this->getTmpDir();
         $tmpFile = $tmpDir . '/' . $safeId . '.final';
 
-        $out = fopen($tmpFile, 'wb');
-        if (!$out) {
-            $this->cleanupChunks($uploadId, $total);
-            return $this->jsonResponse($response, [
-                'message' => 'files.msg_store_error',
-            ], 500);
-        }
-
         $assembledSize = 0;
-        for ($i = 0; $i < $total; $i++) {
-            $chunkPath = $tmpDir . '/' . $safeId . '.' . $i;
-            if (!file_exists($chunkPath)) {
-                fclose($out);
-                unlink($tmpFile);
-                $this->cleanupChunks($uploadId, $total);
-                return $this->jsonResponse($response, [
-                    'message' => 'files.msg_upload_failed',
-                ], 400);
+        try {
+            for ($i = 0; $i < $total; $i++) {
+                $chunkPath = $tmpDir . '/' . $safeId . '.' . $i;
+                if (!is_file($chunkPath)) {
+                    return $this->jsonResponse($response, ['message' => 'files.msg_upload_failed'], 400);
+                }
+                $chunk = @file_get_contents($chunkPath);
+                if ($chunk === false || $chunk === '' || strlen($chunk) !== filesize($chunkPath)) {
+                    return $this->jsonResponse($response, ['message' => 'files.msg_store_error'], 500);
+                }
+                $assembledSize += strlen($chunk);
+                if ($maxSize > 0 && $assembledSize > $maxSize) {
+                    return $this->jsonResponse($response, ['message' => 'files.msg_too_large'], 400);
+                }
+                if (@file_put_contents($tmpFile, $chunk, $i === 0 ? 0 : FILE_APPEND) !== strlen($chunk)) {
+                    return $this->jsonResponse($response, ['message' => 'files.msg_store_error'], 500);
+                }
             }
-            $chunkData = file_get_contents($chunkPath);
-            fwrite($out, $chunkData);
-            $assembledSize += strlen($chunkData);
-            unlink($chunkPath);
-
-            if ($maxSize > 0 && $assembledSize > $maxSize) {
-                fclose($out);
-                unlink($tmpFile);
-                return $this->jsonResponse($response, [
-                    'message' => 'files.msg_too_large',
-                ], 400);
+            clearstatcache(true, $tmpFile);
+            if (@filesize($tmpFile) !== $assembledSize) {
+                return $this->jsonResponse($response, ['message' => 'files.msg_store_error'], 500);
             }
+            return $this->publishUpload($request, $response, $params, $tmpFile, $safeFilename);
+        } finally {
+            $this->cleanupChunks($safeId, $total);
         }
-        fclose($out);
+    }
 
+    private function publishUpload(Request $request, Response $response, array $params, string $tmpFile, string $safeFilename)
+    {
         $validationError = $this->validateUploadedFile($tmpFile, $safeFilename);
         if ($validationError !== null) {
-            unlink($tmpFile);
             return $this->jsonResponse($response, [
                 'message' => $validationError,
             ], 400);
@@ -312,7 +311,6 @@ class files extends Plugin
 
         $relativeDir = $this->getManager()->normalizeRelativePath($params['path'] ?? '');
         if ($relativeDir === null) {
-            unlink($tmpFile);
             return $this->jsonResponse($response, [
                 'message' => 'files.msg_folder_invalid',
             ], 400);
@@ -320,7 +318,6 @@ class files extends Plugin
 
         $destDir = $this->getManager()->resolveDirectoryForWrite($relativeDir);
         if ($destDir === null) {
-            unlink($tmpFile);
             return $this->jsonResponse($response, [
                 'message' => 'files.msg_folder_parent_missing',
             ], 400);
@@ -329,14 +326,12 @@ class files extends Plugin
         $destPath = $destDir . DIRECTORY_SEPARATOR . $safeFilename;
 
         if (file_exists($destPath)) {
-            unlink($tmpFile);
             return $this->jsonResponse($response, [
                 'message' => 'files.msg_filename_missing',
             ], 409);
         }
 
         if (!rename($tmpFile, $destPath)) {
-            unlink($tmpFile);
             return $this->jsonResponse($response, [
                 'message' => 'files.msg_store_error',
             ], 500);

@@ -401,7 +401,9 @@ class FileManager
         }
 
         $baseName = basename($directory);
-        $this->addDirectoryToZip($zip, $directory, $baseName);
+        if (!$this->addDirectoryToZip($zip, $directory, $baseName)) {
+            return null;
+        }
 
         $zipContent = $zip->finish();
         if ($zipContent === null) {
@@ -527,7 +529,7 @@ class FileManager
         return $size;
     }
 
-    private function addDirectoryToZip(ZipCreator $zip, string $directory, string $zipPrefix): void
+    private function addDirectoryToZip(ZipCreator $zip, string $directory, string $zipPrefix): bool
     {
         $iterator = new \RecursiveIteratorIterator(
             new \RecursiveDirectoryIterator($directory, \FilesystemIterator::SKIP_DOTS),
@@ -540,10 +542,13 @@ class FileManager
             }
 
             $absolutePath = $fileInfo->getPathname();
-            $relative = ltrim(str_replace($directory, '', $absolutePath), DIRECTORY_SEPARATOR);
+            $relative = ltrim(substr($absolutePath, strlen($directory)), DIRECTORY_SEPARATOR);
             $zipPath = $zipPrefix . '/' . str_replace(DIRECTORY_SEPARATOR, '/', $relative);
-            $zip->addFile($zipPath, $absolutePath);
+            if (!$zip->addFile($zipPath, $absolutePath)) {
+                return false;
+            }
         }
+        return true;
     }
 
     private function copyDirectoryRecursive(string $source, string $destination): bool

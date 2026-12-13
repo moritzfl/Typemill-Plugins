@@ -24,6 +24,30 @@ function requireSession() {
 }
 
 describe('Files manager delete → versions trash', () => {
+    it.skipIf(!configured)('rejects missing chunks and publishes complete uploads byte for byte', async () => {
+        requireSession()
+        const uploadId = `chunks${Date.now()}`
+        const filename = `${uploadId}.txt`
+        const chunk = (index, text) => apiPost(session, `${BASE_URL}/api/v1/files/chunk`, {
+            uploadId, total: 2, index, data: Buffer.from(text).toString('base64'),
+        })
+        const finalize = () => apiPost(session, `${BASE_URL}/api/v1/files/finalize`, { uploadId, filename, total: 2 })
+        try {
+            expect((await chunk(2, 'extra')).status).toBe(400)
+            expect((await chunk(0, 'old')).status).toBe(200)
+            expect((await finalize()).status).toBe(400)
+            expect((await chunk(1, 'end')).status).toBe(200)
+            expect((await finalize()).status).toBe(400)
+            expect((await chunk(0, 'start ')).status).toBe(200)
+            expect((await chunk(1, 'end')).status).toBe(200)
+            expect((await finalize()).status).toBe(200)
+            const file = await apiGet(session, `${BASE_URL}/api/v1/files/download?path=${filename}`)
+            expect(await file.text()).toBe('start end')
+        } finally {
+            await apiDelete(session, `${BASE_URL}/api/v1/files/entry`, { path: filename, force_delete: true })
+        }
+    })
+
     it.skipIf(!configured)('records deleted files in the recycle bin', async () => {
         requireSession()
 

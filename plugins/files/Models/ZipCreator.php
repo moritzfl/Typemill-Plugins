@@ -60,10 +60,10 @@ final class ZipCreator
     public function finish(): ?string
     {
         if ($this->zipArchive !== null) {
-            $this->zipArchive->close();
+            $closed = $this->zipArchive->close();
             $this->zipArchive = null;
 
-            if ($this->zipPath === null || !is_file($this->zipPath)) {
+            if (!$closed || $this->zipPath === null || !is_file($this->zipPath)) {
                 return null;
             }
 
