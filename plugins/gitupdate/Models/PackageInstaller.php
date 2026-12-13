@@ -213,7 +213,8 @@ final class PackageInstaller
             return ['touched' => false] + self::problem('The new plugin PHP does not parse, so it was not installed.', 'err_php');
         }
 
-        $backup = $this->workPath($kind) . DIRECTORY_SEPARATOR . 'backup-' . $slug . '--' . gmdate('YmdHis');
+        // A retry after a ledger failure can arrive within the same second.
+        $backup = $this->workPath($kind) . DIRECTORY_SEPARATOR . 'backup-' . $slug . '--' . gmdate('YmdHis') . '-' . bin2hex(random_bytes(3));
         if (file_exists($backup)) {
             return ['touched' => false] + self::problem('Could not create a backup.', 'err_backup');
         }

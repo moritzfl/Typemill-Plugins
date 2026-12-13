@@ -3,7 +3,7 @@ import puppeteer from 'puppeteer'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:https'
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync, writeFileSync, copyFileSync, rmSync, mkdtempSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync, copyFileSync, rmSync, mkdtempSync, readdirSync, mkdirSync, rmdirSync } from 'node:fs'
 import { join } from 'node:path'
 
 const root = process.env.TM_ROOT || '/var/www/html'
@@ -71,6 +71,44 @@ try {
         await page.waitForFunction(slug => [...document.querySelectorAll('.tm-gu-item')].some(node => node.textContent.includes(slug) && node.textContent.includes('Pin commit')), {}, slug)
         console.log('ok: browse → install → pin → forced-update refusal → unpin (' + kind + ')')
     }
+    // A status request may fill in a missing date for display, but must not
+    // write its view of the ledger back over a concurrent update.
+    const ledger = JSON.parse(readFileSync(ledgerFile))
+    delete ledger.theme.browserfixture.date
+    writeFileSync(ledgerFile, JSON.stringify(ledger))
+    const item = await page.evaluate(async () => (await tmaxios.get('/api/v1/gitupdate/status'))
+        .data.items.find(item => item.slug === 'browserfixture'))
+    assert.equal(item.applied_date, '2026-09-27T00:00:00Z')
+    assert.equal(readFileSync(ledgerFile, 'utf8'), JSON.stringify(ledger))
+
+    // Block the final rename, while leaving staging and package replacement
+    // writable. Retry from an older ledger as soon as the path is repaired.
+    const marker = join(root, 'themes/browserfixture/old.txt')
+    writeFileSync(marker, 'old')
+    const updateTheme = () => page.evaluate(async () => {
+        const { status, data } = await tmaxios.post('/api/v1/gitupdate/run', { kind: 'theme', slug: 'browserfixture' })
+            .catch(error => error.response)
+        return { status, data }
+    })
+    rmSync(ledgerFile)
+    mkdirSync(ledgerFile)
+    try {
+        const { status, data } = await updateTheme()
+        assert.equal(status, 500)
+        assert.equal(data.message_key, 'gitupdate.err_ledger')
+        assert.deepEqual(data.updated, ['theme/browserfixture'])
+        assert.equal(data.failed, 'theme/browserfixture')
+        assert(!existsSync(marker))
+    } finally {
+        rmdirSync(ledgerFile)
+        ledger.theme.browserfixture.sha = 'b'.repeat(40)
+        writeFileSync(ledgerFile, JSON.stringify(ledger))
+    }
+    const retry = await updateTheme()
+    assert.equal(retry.status, 200, retry.data.message)
+    assert.equal(JSON.parse(readFileSync(ledgerFile)).theme.browserfixture.sha, sha)
+    console.log('ok: read-only status, failed commit recording and immediate retry')
+
     // Active packages and the updater itself cannot be removed.
     execFileSync('php', ['-r', `require '${root}/system/vendor/autoload.php'; $s=Symfony\\Component\\Yaml\\Yaml::parseFile($argv[1]); $s['plugins']['browserfixtureplugin']=['active'=>true,'custom'=>'Retain my settings']; file_put_contents($argv[1],Symfony\\Component\\Yaml\\Yaml::dump($s,10,4));`, settingsFile])
     for (const slug of ['browserfixtureplugin', 'gitupdate']) {
