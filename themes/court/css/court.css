@@ -1093,6 +1093,25 @@ a:hover {
     box-shadow: 0 1px 0 rgba(12, 49, 105, 0.04);
 }
 
+.ct-prose .ct-table-hint {
+    margin: 1.35rem 0 0.4rem;
+    color: var(--ct-text-secondary);
+    font-weight: 650;
+    font-size: 0.9rem;
+}
+
+.ct-table-hint:not([hidden]) + .tm-table {
+    margin-top: 0;
+}
+
+.ct-prose .tm-table.ct-more-left { --ct-left-edge: transparent; }
+.ct-prose .tm-table.ct-more-right { --ct-right-edge: transparent; }
+
+.ct-prose .tm-table:is(.ct-more-left, .ct-more-right):not(:focus-visible) {
+    mask-image: linear-gradient(to right, var(--ct-left-edge, black), black 1.25rem,
+        black calc(100% - 1.25rem), var(--ct-right-edge, black));
+}
+
 .ct-prose table {
     display: table;
     width: 100%;

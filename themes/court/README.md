@@ -32,7 +32,9 @@ also render the club homepage or duplicate its news previews.
 - Sticky navigation, visible club identity on mobile, keyboard-operated drawer
   with focus containment, Escape, and focus restoration
 - One link target per news card; numbered quick links are full-row targets too
-- Comfortable reading measure and horizontally scrollable schedule tables
+- Comfortable reading measure and horizontally scrollable schedule tables. A hint,
+  edge fade and keyboard focus appear only when columns extend off screen.
+  Put a one-sentence summary of times and venue above the table and in the page description.
 - Automatic light/dark palettes, visible focus states and reduced-motion support
 - English/German interface labels follow the site language
 - Local system fonts, inline SVG and plain CSS; no build step or external assets

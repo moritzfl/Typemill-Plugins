@@ -37,7 +37,7 @@
   {{ assets.renderMeta() }}
 
   {% block stylesheets %}
-  <link rel="stylesheet" href="{{ base_url }}/themes/court/css/court.css?v=3" />
+  <link rel="stylesheet" href="{{ base_url }}/themes/court/css/court.css?v=4" />
   <style>
     {% if theme.courtColor %}
     :root {
@@ -80,6 +80,45 @@
   {{ assets.renderCSS() }}
   {{ assets.renderJS() }}
   <script>
+    document.querySelectorAll('.ct-prose .tm-table').forEach(function (region, index) {
+      var table = region.querySelector('table');
+      if (!table) return;
+      var hint = document.createElement('p');
+      hint.id = 'ct-table-hint-' + index;
+      hint.className = 'ct-table-hint';
+      hint.textContent = '{{ translate('Scroll sideways to see all columns')|e('js') }} ↔';
+      hint.hidden = true;
+      region.before(hint);
+
+      function update() {
+        var max = region.scrollWidth - region.clientWidth;
+        var overflow = max > 1;
+        region.classList.toggle('ct-more-left', overflow && region.scrollLeft > 1);
+        region.classList.toggle('ct-more-right', overflow && region.scrollLeft < max - 1);
+        if (overflow === !hint.hidden) return;
+        hint.hidden = !overflow;
+        if (overflow) {
+          region.tabIndex = 0;
+          region.setAttribute('role', 'region');
+          var label = table.caption || table.querySelector('thead tr') || document.querySelector('h1');
+          region.setAttribute('aria-label', label ? label.innerText.trim().replace(/\s+/g, ' ') : hint.textContent);
+          region.setAttribute('aria-describedby', hint.id);
+        } else {
+          ['tabindex', 'role', 'aria-label', 'aria-describedby'].forEach(function (name) { region.removeAttribute(name); });
+        }
+      }
+
+      region.addEventListener('scroll', update, { passive: true });
+      if (window.ResizeObserver) {
+        var observer = new ResizeObserver(update);
+        observer.observe(region);
+        observer.observe(table);
+      } else {
+        window.addEventListener('resize', update);
+      }
+      update();
+    });
+
     (function () {
       var nav = document.querySelector('[data-nav]');
       if (!nav) return;

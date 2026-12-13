@@ -100,7 +100,9 @@ function writeNewsFolder(count = POST_COUNT) {
     for (let i = 1; i <= count; i++) {
         const number = String(i).padStart(3, '0')
         const name = `20260101-court-post-${number}`
-        writeFileSync(join(folder, `${name}.md`), `# Court post ${number}\n\nPost ${number} body.\n`)
+        const schedule = i === 1 ? '\n| Day | Training times | Sports hall and address | Coach and contact |\n'
+            + '|---|---|---|---|\n| Friday | 17:00–18:30 | Sports Hall | Coach Taylor |\n' : ''
+        writeFileSync(join(folder, `${name}.md`), `# Court post ${number}\n\nPost ${number} body.\n${schedule}`)
         writeFileSync(
             join(folder, `${name}.yaml`),
             `meta:\n    title: 'Court post ${number}'\n    description: 'Club update ${number}.'\n    manualdate: '2026-01-01'\n`
@@ -108,6 +110,27 @@ function writeNewsFolder(count = POST_COUNT) {
     }
 
     clearNavigationCache()
+}
+
+async function assertSchedule(page) {
+    for (const width of [320, 375, 390]) {
+        await page.setViewport({ width, height: 800 })
+        await page.goto(`${BASE_URL}${NEWS_URL}/court-post-001`, { waitUntil: 'networkidle2' })
+        const selector = '.ct-prose .tm-table'
+        assert(await page.$eval(selector, region => region.tabIndex === 0 && region.getAttribute('aria-label')
+            && !document.getElementById(region.getAttribute('aria-describedby')).hidden
+            && region.classList.contains('ct-more-right')), `court: undiscoverable schedule at ${width}`)
+        await page.focus(selector)
+        for (let i = 0; i < 16; i++) await page.keyboard.press('ArrowRight')
+        await page.waitForFunction(selector => {
+            const region = document.querySelector(selector)
+            return region.querySelector('td:last-child').getBoundingClientRect().right <= region.getBoundingClientRect().right + 1
+                && !region.classList.contains('ct-more-right')
+        }, { timeout: 3000 }, selector)
+    }
+    await page.setViewport({ width: 1440, height: 900 })
+    await page.waitForSelector('.ct-table-hint[hidden]')
+    assert(!await page.$('.tm-table[tabindex]'), 'court: non-scrolling table is still a tab stop')
 }
 
 function replaceNewsFolder(count) {
@@ -367,6 +390,8 @@ async function main() {
         await assertDarkHoverContrast(page)
         console.log('ok: court club (dark hover remains legible)')
 
+        await assertSchedule(page)
+        console.log('ok: court schedule (overflow hints and keyboard access at 320–390px)')
         await assertPaginationBoundaries(page)
         console.log('ok: court club (0, 1 and 12 posts need no pager)')
     } finally {
