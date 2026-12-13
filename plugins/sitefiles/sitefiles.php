@@ -1115,12 +1115,31 @@ class sitefiles extends Plugin
         $baseurl = rtrim($urlinfo['baseurl'] ?? '', '/');
         $this->collectUrlLastmodFromNavigation($liveNavigation ?: [], $contentRoot, $map, $baseurl);
         $homeDate = $this->resolveItemLastmod($contentRoot, $navigation->getHomepageItem($baseurl));
-        $theme = $settings['themes'][$settings['theme']] ?? [];
+        $themeName = $settings['theme'] ?? '';
+        $theme = $settings['themes'][$themeName] ?? [];
         if (!empty($theme['blog']) && !empty($theme['blogfolder'])) {
             $folder = $baseurl . '/' . trim($theme['blogfolder'], '/');
             foreach ($map as $url => $date) {
                 if (($url === $folder || str_starts_with($url, $folder . '/')) && $date > $homeDate) {
                     $homeDate = $date;
+                }
+            }
+        } elseif ($themeName === 'court' && ($theme['showNews'] ?? true)) {
+            // The club homepage shows only the first three posts in navigation order.
+            $path = '/' . trim(($theme['blogfolder'] ?? '') ?: '/news', '/');
+            $news = $navigation->getItemWithUrl($liveNavigation ?: [], $path);
+            if (($news->contains ?? '') === 'posts') {
+                foreach (array_slice($news->folderContent ?? [], 0, 3) as $post) {
+                    $url = $this->normalizeSitemapLoc($this->pageUrl($post, $baseurl));
+                    $homeDate = max($homeDate, $map[$url] ?? null);
+                }
+            }
+        } elseif ($themeName === 'lucid' || ($themeName === 'prism' && ($theme['showCards'] ?? true))) {
+            $selection = $themeName === 'lucid' ? ($theme['featuredProjects'] ?? '') : ($theme['cardPaths'] ?? '');
+            foreach (explode("\n", $selection) as $line) {
+                $path = trim(explode('|', $line, 2)[0]);
+                if (isset($map[$baseurl . $path])) {
+                    $homeDate = max($homeDate, $map[$baseurl . $path]);
                 }
             }
         }

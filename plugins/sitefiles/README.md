@@ -115,9 +115,24 @@ The plugin does not replace Typemill's sitemap generator. Instead it:
 3. Adds a `<lastmod>` element to each URL when the corresponding content files exist on disk.
 4. Returns the enriched XML at `/sitemap.xml`.
 
-`lastmod` uses the latest modification time of the published `.md` and `.yaml` files under `content/`, ignoring `.txt` drafts. The homepage uses its own index files and, in blog mode, indexed content under its configured blog folder. Dates use `YYYY-MM-DD` (UTC).
+`lastmod` uses the latest modification time of the published `.md` and `.yaml` files under `content/`, ignoring `.txt` drafts. The homepage uses its own index files and indexed content from its configured blog, Court news previews, Lucid featured projects or Prism selected cards. Dates use `YYYY-MM-DD` (UTC).
 
 This keeps the sitemap URL list aligned with Typemill core while exposing crawler-friendly metadata at a standard public URL.
+
+## Checking a live installation
+
+1. Choose one HTTPS origin. Redirect the alternate `www` or bare host permanently
+   at the web server or proxy, preserving paths and query strings. Rebuild Typemill's
+   navigation and sitemap caches on the preferred host. Site Files normalizes known
+   public URLs cached with the other alias, but the host redirect belongs to the server.
+2. Set the site language and HTML language (`langattr`) to match the public content.
+   Check for saved theme, footer and plugin labels that override translations.
+3. Give each folder an explicit title and description. For pages that embed a
+   README, describe what the project does in the page metadata. Check the browser
+   title, heading, description and social preview while signed out.
+4. Compare the canonical link, `og:url` and JSON-LD page URL with each URL in
+   `/sitemap.xml`. Check a second page of posts separately: it should point to its
+   own `/p/2` URL. An out-of-range page should use `noindex,follow`.
 
 ## Notes
 

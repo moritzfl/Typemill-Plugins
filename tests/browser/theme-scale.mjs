@@ -18,7 +18,7 @@
 import puppeteer from 'puppeteer'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 
 const BASE_URL = process.env.TM_BASE_URL || 'http://127.0.0.1:8080'
 const TM_ROOT = process.env.TM_ROOT || '/var/www/html'
@@ -98,33 +98,16 @@ function removeFixtures() {
 }
 
 /** Point the site at one theme, with a known page size. */
-function configure(theme, sitefiles = false) {
-    let content = readFileSync(SETTINGS_FILE, 'utf8')
-
-    content = /^theme:.*$/m.test(content)
-        ? content.replace(/^theme:.*$/m, `theme: ${theme}`)
-        : `theme: ${theme}\n${content}`
-
-    const block = [`    ${theme}:`, '        blog: false', `        blogpagesize: ${PAGE_SIZE}`].join('\n')
-    const existing = new RegExp(
-        `^ {4}${theme}:(?:\\n(?: {5,}.*)?)*\\n|^ {4}${theme}:[^\\n]*\\n`,
-        'm'
-    )
-
-    if (existing.test(content)) {
-        content = content.replace(existing, `${block}\n`)
-    } else if (/^themes:$/m.test(content)) {
-        content = content.replace(/^themes:$/m, `themes:\n${block}`)
-    } else {
-        content = `${content.replace(/\n*$/, '')}\nthemes:\n${block}\n`
-    }
-
+function configure(theme, sitefiles = false, overrides = {}) {
+    const options = { blog: false, blogpagesize: PAGE_SIZE, ...overrides }
     writeFileSync(SETTINGS_FILE, execFileSync('php', ['-r', `
         require '${TM_ROOT}/system/vendor/autoload.php';
         $settings = Symfony\\Component\\Yaml\\Yaml::parse(stream_get_contents(STDIN));
         $settings['plugins']['sitefiles']['active'] = ${sitefiles};
+        $settings['theme'] = $argv[1];
+        $settings['themes'][$argv[1]] = json_decode($argv[2], true, 512, JSON_THROW_ON_ERROR);
         echo Symfony\\Component\\Yaml\\Yaml::dump($settings, 12, 4);
-    `], { input: content }))
+    `, theme, JSON.stringify(options)], { input: readFileSync(SETTINGS_FILE) }))
     clearNavigationCache()
 }
 
@@ -277,6 +260,26 @@ async function assertPublishedDates(page) {
         assert(JSON.stringify(before) === JSON.stringify(after), 'A draft changed the sitemap')
         utimesSync(home[0], new Date(), new Date('2024-02-03'))
         assert((await dates())[0][1] === '2024-02-03', 'A homepage edit was missing from the sitemap')
+        const featured = `${URL_PATH}/scale-post-001`
+        utimesSync(join(CONTENT_DIR, DIR, '20260101-scale-post-001.md'), new Date(), new Date('2030-01-02'))
+        for (const [theme, overrides] of [
+            ['lucid', { featuredProjects: `${featured} | Web` }],
+            ['prism', { cardPaths: featured }],
+            ['medium', { blog: true, blogfolder: URL_PATH }],
+        ]) {
+            configure(theme, true, overrides)
+            assert((await dates())[0][1] === '2030-01-02', `${theme}: published homepage dependency missing`)
+        }
+        configure('court', true, { blogfolder: URL_PATH, showNews: true })
+        await page.goto(`${BASE_URL}/`, { waitUntil: 'domcontentloaded' })
+        const news = await page.$$eval('.ct-home-news .ct-post__title a', links => links.map(link => link.pathname))
+        assert(news.length === 3, 'Court: expected three news previews')
+        const hidden = ['001', '002', '003', '004'].find(number => !news.includes(`${URL_PATH}/scale-post-${number}`))
+        utimesSync(join(CONTENT_DIR, DIR, `20260101-${basename(news[0])}.md`), new Date(), new Date('2031-02-03'))
+        utimesSync(join(CONTENT_DIR, DIR, `20260101-scale-post-${hidden}.md`), new Date(), new Date('2032-03-04'))
+        assert((await dates())[0][1] === '2031-02-03', 'Court: homepage date must follow only visible news')
+        configure('court', true, { blogfolder: URL_PATH, showNews: false })
+        assert((await dates())[0][1] === '2024-02-03', 'Court: hidden news changed homepage date')
     } finally {
         home.forEach((file, i) => utimesSync(file, times[i].atime, times[i].mtime))
         rmSync(draft, { force: true })
