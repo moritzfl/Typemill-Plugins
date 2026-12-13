@@ -4,6 +4,8 @@ Updates plugins and themes from a git repository, but only the ones already inst
 
 The default repository is [moritzfl/Typemill-Plugins](https://github.com/moritzfl/Typemill-Plugins), branch `main`. A server that only has Court and Files will only update those two. Missing packages are offered separately for explicit installation.
 
+If a package was replaced but its commit could not be saved, the update stops and reports the affected package. Restore write access to `data/gitupdate/`, check the displayed branch head and retry the package update to synchronize its files and commit record. Status checks never rewrite installed commits or pins.
+
 ## What it replaces
 
 | Path | Replaced |

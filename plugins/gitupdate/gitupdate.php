@@ -265,8 +265,15 @@ class gitupdate extends Plugin
                 break;
             }
 
-            $ledger->remember($item['kind'], $item['slug'], $head['sha'], $head['date'] ?? null);
             $updated[] = $item['kind'] . '/' . $item['slug'];
+            if (!$ledger->remember($item['kind'], $item['slug'], $head['sha'], $head['date'] ?? null)) {
+                $failure = $item + [
+                    'error' => $item['slug'] . ' was updated, but its commit could not be recorded. Check data/gitupdate permissions and retry the update.',
+                    'error_key' => 'gitupdate.err_ledger',
+                    'status' => 500,
+                ];
+                break;
+            }
         }
 
         @unlink($archive);
@@ -279,7 +286,7 @@ class gitupdate extends Plugin
                 'failed' => ($failure['kind'] ?? '') . '/' . ($failure['slug'] ?? ''),
                 'updated' => $updated,
                 'head' => self::presentHead($head),
-            ], 422);
+            ], $failure['status'] ?? 422);
         }
 
         return $this->jsonResponse($response, [
@@ -449,10 +456,9 @@ class gitupdate extends Plugin
             $appliedSha = $row['applied']['sha'];
             $appliedDate = $row['applied']['date'];
             if ($appliedDate === null && $appliedSha !== null) {
+                // Status requests run outside the updater lock. A stale date
+                // lookup must never overwrite a newer commit or pin.
                 $appliedDate = $appliedSha === $sha ? $headDate : ($lookedUp[$appliedSha] ?? null);
-                if ($appliedDate !== null) {
-                    $ledger->remember($row['kind'], $row['slug'], $appliedSha, $appliedDate);
-                }
             }
             $items[] = [
                 'kind' => $row['kind'],

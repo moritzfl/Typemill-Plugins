@@ -89,7 +89,8 @@ final class Ledger
         }
 
         $temporary = $this->file . '.' . bin2hex(random_bytes(4)) . '.tmp';
-        if (@file_put_contents($temporary, $json . "\n", LOCK_EX) === false) {
+        if (@file_put_contents($temporary, $json . "\n", LOCK_EX) !== strlen($json) + 1) {
+            @unlink($temporary);
             return false;
         }
 
