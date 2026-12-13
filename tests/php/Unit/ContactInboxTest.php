@@ -12,6 +12,7 @@ use Plugins\contactinbox\Models\Submission;
 final class ContactInboxTest extends TestCase
 {
     private const MAILBOX = 'team@example.org';
+    private const TEAM = ['recipient' => self::MAILBOX, 'form' => Form::DEFAULTS, 'access' => []];
     private const FIELDS = ['name' => 'Renée', 'email' => 'a@example.org', 'message' => '01'];
     private string $dir;
     private Inbox $inbox;
@@ -20,7 +21,7 @@ final class ContactInboxTest extends TestCase
     {
         $this->dir = sys_get_temp_dir() . '/contact-' . bin2hex(random_bytes(6));
         $this->inbox = $this->open();
-        $this->inbox->changeDestination('team', '', self::MAILBOX);
+        $this->inbox->changeDestination('team', null, self::TEAM);
     }
 
     protected function tearDown(): void
@@ -38,7 +39,7 @@ final class ContactInboxTest extends TestCase
 
     private function receive(string $id, array $fields = self::FIELDS, string $ip = '192.0.2.1'): string
     {
-        return $this->inbox->receive($id, 'team', self::MAILBOX, $fields, $ip);
+        return $this->inbox->receive($id, 'team', self::TEAM, $fields, $ip);
     }
 
     public function testFormAuthorizationBindsSessionTargetAndMailbox(): void
@@ -49,8 +50,8 @@ final class ContactInboxTest extends TestCase
         self::assertNull(Submission::reference($form, random_bytes(32), 'team', self::MAILBOX));
         self::assertNull(Submission::reference($form, $key, 'other', self::MAILBOX));
         self::assertNull(Submission::reference($form, $key, 'team', 'other@example.org'));
-        self::assertFalse($this->inbox->changeDestination('team', '', 'other@example.org'));
-        self::assertFalse($this->inbox->changeDestination('new', '', "a@example.org\nBcc: other@example.org"));
+        self::assertFalse($this->inbox->changeDestination('team', null, ['recipient' => 'other@example.org']));
+        self::assertFalse($this->inbox->changeDestination('new', null, ['recipient' => "a@example.org\nBcc: other@example.org"]));
     }
 
     public function testInvalidFieldsCannotReachHeadersOrBeSilentlyTruncated(): void
@@ -83,7 +84,7 @@ final class ContactInboxTest extends TestCase
         $data = Submission::fields($input, $form);
         self::assertSame('I agree', $data['consent']);
         self::assertSame([['label' => 'Phone', 'value' => '1234']], $data['extra']);
-        self::assertTrue($this->inbox->changeDestination('team', self::MAILBOX, self::MAILBOX, $form));
+        self::assertTrue($this->inbox->changeDestination('team', self::TEAM, ['form' => $form] + self::TEAM));
         self::assertSame('expired', $this->receive('stale'));
     }
 
@@ -125,7 +126,7 @@ final class ContactInboxTest extends TestCase
         };
         self::assertFalse($this->inbox->deliver('first', $send));
         self::assertSame([['01', null, false, false]], $observed);
-        $row = $other->page(1, true)['rows'][0];
+        $row = $other->page(1, true, 'administrator')['rows'][0];
         self::assertSame('smtp', $row['error']);
         self::assertGreaterThan(time(), $row['due']);
         self::assertNull($other->next());
@@ -133,14 +134,14 @@ final class ContactInboxTest extends TestCase
         self::assertFalse($this->inbox->deliver('first', $send, self::MAILBOX));
         self::assertCount(1, $observed);
         self::assertSame(0, $this->inbox->pending());
-        self::assertSame(2, $this->inbox->page(1, false)['rows'][0]['attempts']);
+        self::assertSame(2, $this->inbox->page(1, false, 'administrator')['rows'][0]['attempts']);
     }
 
     public function testChangedDestinationRequiresExplicitRetryToCurrentMailbox(): void
     {
         $this->receive('first');
         $new = 'new@example.org';
-        self::assertTrue($this->inbox->changeDestination('team', self::MAILBOX, $new));
+        self::assertTrue($this->inbox->changeDestination('team', self::TEAM, ['recipient' => $new]));
         self::assertSame('expired', $this->receive('second'));
         $sent = [];
         $send = function ($row) use (&$sent) { $sent[] = $row['recipient']; };
@@ -150,16 +151,77 @@ final class ContactInboxTest extends TestCase
         self::assertSame([$new], $sent);
     }
 
-    public function testExpiredLeaseIsRecoveredAndOnlyAcceptedMailIsPruned(): void
+    public function testExpiredLeaseIsRecoveredAndOnlyHandledAndAcceptedMailIsPruned(): void
     {
         $this->receive('lost');
         $this->receive('sent');
+        $this->receive('open');
         $this->inbox->deliver('sent', static fn () => null);
+        $this->inbox->deliver('open', static fn () => null);
         $db = new PDO('sqlite:' . $this->dir . '/.inbox.sqlite');
-        $db->exec("UPDATE messages SET created = 1, locked_until = 2, accepted = CASE WHEN id = 'sent' THEN 3 END");
+        $db->exec("UPDATE messages SET created = 1, locked_until = 2,
+            accepted = CASE WHEN id != 'lost' THEN 3 END, handled = CASE WHEN id != 'open' THEN 4 END");
         $this->inbox->tick();
         self::assertSame('lost', $this->inbox->next());
-        self::assertSame(['lost'], array_column($this->inbox->page(1, false)['rows'], 'id'));
+        self::assertSame(['open', 'lost'], array_column($this->inbox->page(1, false, 'administrator')['rows'], 'id'));
+    }
+
+    public function testInboxOnlyIsNeverQueuedProbedOrReplayedWhenMailReturns(): void
+    {
+        $this->receive('pending');
+        $local = ['recipient' => ''] + self::TEAM;
+        $this->inbox->monitor(static fn () => false);
+        self::assertTrue($this->inbox->changeDestination('team', self::TEAM, $local));
+        self::assertFalse($this->inbox->changeDestination('team', null, self::TEAM));
+        self::assertSame('received', $this->inbox->receive('local', 'team', $local, self::FIELDS, '192.0.2.1'));
+        self::assertFalse($this->inbox->usesMail());
+        self::assertFalse($this->inbox->health()['warning']);
+        self::assertSame(0, $this->inbox->pending());
+        self::assertSame(2, $this->inbox->attention('administrator'));
+        self::assertTrue($this->inbox->mark('local', 'administrator', true));
+        $db = new PDO('sqlite:' . $this->dir . '/.inbox.sqlite');
+        $db->exec('UPDATE meta SET next_probe = 0; UPDATE messages SET handled = 1 WHERE handled IS NOT NULL');
+        self::assertFalse($this->inbox->probeDue());
+        self::assertTrue($this->inbox->changeDestination('team', $local, self::TEAM));
+        self::assertNull($this->inbox->next());
+        self::assertFalse($this->inbox->deliver('local', static fn () => null, self::MAILBOX));
+        $this->inbox->tick();
+        self::assertSame(['pending'], array_column($this->inbox->page(1, false, 'administrator')['rows'], 'id'));
+    }
+
+    public function testRoleScopePrecedesPaginationAndCannotBeInheritedByReusingAnAlias(): void
+    {
+        $this->receive('secret');
+        $shared = ['access' => ['author' => 'read', 'editor' => 'handle']] + self::TEAM;
+        self::assertTrue($this->inbox->changeDestination('events', null, $shared));
+        for ($i = 1; $i <= 21; $i++) {
+            $this->inbox->receive("shared$i", 'events', $shared, self::FIELDS, "192.0.2.$i");
+        }
+        self::assertNull($this->inbox->page(1, false, 'manager'));
+        self::assertNull($this->inbox->attention('guest'));
+        $reader = $this->inbox->page(2, false, 'author');
+        self::assertSame(2, $reader['pages']);
+        self::assertSame(21, $reader['attention']);
+        self::assertSame(['shared1'], array_column($reader['rows'], 'id'));
+        self::assertFalse($reader['rows'][0]['canHandle']);
+        foreach (['recipient', 'health', 'attempts', 'destinations', self::MAILBOX, 'secret'] as $private) {
+            self::assertStringNotContainsString($private, json_encode($reader));
+        }
+        self::assertFalse($this->inbox->mark('shared1', 'author', true));
+        self::assertFalse($this->inbox->mark('secret', 'editor', true));
+        self::assertTrue($this->inbox->mark('shared1', 'editor', true));
+        self::assertTrue($this->inbox->mark('shared1', 'administrator', true));
+        self::assertSame(1, $this->inbox->page(1, false, 'author', true)['pages']);
+        self::assertSame(22, $this->inbox->pending());
+        self::assertTrue($this->inbox->mark('shared1', 'editor', false));
+        self::assertTrue($this->inbox->changeDestination('events', $shared, null));
+        self::assertNull($this->inbox->page(1, false, 'editor'));
+        self::assertTrue($this->inbox->changeDestination('events', null, $shared));
+        self::assertSame(1, $this->inbox->pending());
+        self::assertFalse($this->inbox->deliver('shared1', static fn () => null, self::MAILBOX));
+        self::assertSame([], $this->inbox->page(1, false, 'author')['rows']);
+        self::assertFalse($this->inbox->mark('shared1', 'editor', true));
+        self::assertSame(22, $this->inbox->attention('administrator'));
     }
 
     public function testVisitOnlyMaintenanceChecksOnceAndSurfacesFailureAndRecovery(): void
@@ -169,11 +231,11 @@ final class ContactInboxTest extends TestCase
         $this->inbox->deliver('old', static fn () => null);
         $db = new PDO('sqlite:' . $this->dir . '/.inbox.sqlite');
         $db->exec("UPDATE messages SET created = 1;
-            UPDATE messages SET accepted = 2 WHERE id = 'old';
+            UPDATE messages SET accepted = 2, handled = 3 WHERE id = 'old';
             UPDATE receipts SET created = 1");
         $this->inbox->tick(false);
         self::assertSame(0, $db->query('SELECT COUNT(*) FROM receipts')->fetchColumn());
-        self::assertSame(['backlog'], array_column($this->inbox->page(1, false)['rows'], 'id'));
+        self::assertSame(['backlog'], array_column($this->inbox->page(1, false, 'administrator')['rows'], 'id'));
         self::assertTrue($this->inbox->health()['overdue']);
         self::assertFalse($this->inbox->health()['scheduled']);
         self::assertTrue($this->inbox->probeDue());
@@ -217,7 +279,7 @@ final class ContactInboxTest extends TestCase
             }
         }
         file_put_contents($key, $backup);
-        self::assertSame('Renée', $this->open()->page(1, true)['rows'][0]['name']);
+        self::assertSame('Renée', $this->open()->page(1, true, 'administrator')['rows'][0]['name']);
     }
 
     public function testSwappedCiphertextCannotBeReadOrForwardedAndDoesNotBlockTheQueue(): void
@@ -228,7 +290,7 @@ final class ContactInboxTest extends TestCase
         $db->exec("UPDATE messages SET payload = (SELECT payload FROM messages WHERE id = 'second') WHERE id = 'first'");
         self::assertFalse($this->inbox->deliver('first', static fn () => null));
         self::assertSame('second', $this->inbox->next());
-        $rows = array_column($this->inbox->page(1, false)['rows'], null, 'id');
+        $rows = array_column($this->inbox->page(1, false, 'administrator')['rows'], null, 'id');
         self::assertTrue($rows['first']['unreadable']);
         self::assertSame('Renée', $rows['second']['name']);
         self::assertArrayNotHasKey('payload', $rows['first']);
@@ -245,9 +307,14 @@ final class ContactInboxTest extends TestCase
             CREATE TABLE messages (id TEXT, created INTEGER, target TEXT, recipient TEXT, name TEXT, email TEXT,
                 message TEXT, attempts INTEGER, error TEXT, due INTEGER, locked_until INTEGER, accepted INTEGER);
             INSERT INTO messages VALUES ('before',1,'team','old@example.org','Ada','sender@example.org','Private note',3,'smtp',1,0,NULL);
+            INSERT INTO messages VALUES ('accepted',1,'team','old@example.org','Ada','sender@example.org','Still open',1,NULL,1,0,2);
             PRAGMA user_version = 1");
         $this->inbox = $this->open();
-        $row = $this->inbox->page(1, true)['rows'][0];
+        $this->inbox->tick();
+        self::assertSame(2, $this->inbox->attention('administrator'));
+        self::assertNull($this->inbox->attention('manager'));
+        self::assertSame(1, $this->inbox->pending());
+        $row = $this->inbox->page(1, true, 'administrator')['rows'][0];
         self::assertSame('Private note', $row['message']);
         self::assertSame(3, $row['attempts']);
         self::assertSame('old@example.org', $this->inbox->recipient('team'));

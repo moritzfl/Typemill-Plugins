@@ -37,7 +37,15 @@
 .ci-options :is(select, textarea) { display: block; width: 100%; min-height: 44px; margin-top: .25rem; padding: .5rem; border: 1px solid var(--line); background: transparent; }
 .ci-options option { color: CanvasText; background: Canvas; }
 .ci-options fieldset > label { display: block; margin-top: 1rem; }
-.ci-options .ci-check { display: flex; gap: .5rem; align-items: center; min-height: 44px; flex: 0 1 auto; }
-.ci-check input { width: 1.15rem; min-height: 0; height: 1.15rem; margin: 0; }
+.ci .ci-check { display: flex; gap: .5rem; align-items: center; min-height: 44px; flex: 0 1 auto; }
+.ci-check input { width: 1.15rem; min-height: 0; height: 1.15rem; margin: 0; padding: 0; flex: none; }
 .ci-add { margin-top: 1rem; }
 .ci-extra { white-space: pre-wrap; margin-top: .5rem; }
+.ci-address { display: block; margin-top: 1rem; }
+.ci-access legend { padding-top: 1rem; font-weight: 600; }
+.ci-open { color: var(--accent); font-weight: 600; }
+.ci-row summary .ci-muted { margin: 0; }
+.ci-row summary > span + span { font-size: .875rem; }
+.ci-row a { color: var(--accent); text-decoration: underline; }
+.ci-filters button[aria-pressed=true] { box-shadow: inset 0 -3px var(--accent); font-weight: 600; }
+.ci-filters { margin-top: 1.25rem; }

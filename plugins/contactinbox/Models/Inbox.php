@@ -49,6 +49,21 @@ final class Inbox
                     PRAGMA user_version = 3');
             });
         }
+        if ($this->query('PRAGMA user_version')->fetchColumn() < 4) {
+            $this->transaction(function () {
+                if ($this->query('PRAGMA user_version')->fetchColumn() >= 4) { return; }
+                // Existing destinations requested email. SMTP acceptance says
+                // nothing about whether a person has dealt with the message.
+                $this->db->exec('ALTER TABLE messages ADD COLUMN notify INTEGER NOT NULL DEFAULT 1;
+                    ALTER TABLE messages ADD COLUMN handled INTEGER;
+                    ALTER TABLE messages ADD COLUMN detached INTEGER NOT NULL DEFAULT 0;
+                    UPDATE messages SET detached = 1 WHERE target NOT IN (SELECT target FROM destinations);
+                    DROP INDEX IF EXISTS queue;
+                    CREATE INDEX queue ON messages(due) WHERE notify = 1 AND accepted IS NULL;
+                    CREATE INDEX attention ON messages(target) WHERE handled IS NULL;
+                    PRAGMA user_version = 4');
+            });
+        }
     }
 
     private function initialize(int $version): void
@@ -72,7 +87,7 @@ final class Inbox
         $this->query('UPDATE meta SET key_check = ?', [$this->vault->seal('key-check', [])]);
         if ($version === 1) {
             foreach ($this->query('SELECT * FROM old_destinations') as $row) {
-                $this->storeDestination($row['target'], $row['recipient']);
+                $this->storeDestination($row['target'], ['recipient' => $row['recipient']]);
             }
             foreach ($this->query('SELECT * FROM old_messages') as $row) {
                 $data = array_intersect_key($row, array_flip(['recipient', 'name', 'email', 'message']));
@@ -122,7 +137,7 @@ final class Inbox
     {
         $data = $this->vault->open('destination:' . $target, $payload);
         $data['form'] = ($data['form'] ?? []) + Form::DEFAULTS;
-        return $data;
+        return $data + ['access' => []];
     }
 
     public function destination(string $target): ?array
@@ -136,35 +151,48 @@ final class Inbox
         return $this->destination($target)['recipient'] ?? null;
     }
 
-    private function storeDestination(string $target, string $recipient, array $form = Form::DEFAULTS): void
+    private function storeDestination(string $target, array $destination): void
     {
         $this->query('INSERT OR REPLACE INTO destinations VALUES (?, ?)',
-            [$target, $this->vault->seal('destination:' . $target, ['recipient' => $recipient, 'form' => $form])]);
+            [$target, $this->vault->seal('destination:' . $target, $destination)]);
     }
 
-    public function changeDestination(string $target, string $previous, string $recipient,
-        array $form = Form::DEFAULTS, ?array $previousForm = null): bool
+    // null removes a destination; a blank recipient means inbox only.
+    public function changeDestination(string $target, ?array $original, ?array $destination): bool
     {
-        if (!Submission::validTarget($target) || ($recipient !== '' && !Submission::validAddress($recipient)) || !Form::valid($form)) {
-            return false;
-        }
-        return $this->transaction(function () use ($target, $previous, $recipient, $form, $previousForm) {
-            $current = $this->destination($target);
-            if (($current['recipient'] ?? '') !== $previous || ($previousForm !== null && $current['form'] !== $previousForm)) {
-                return false;
+        if (!Submission::validTarget($target)) { return false; }
+        if ($destination !== null) {
+            $destination += ['form' => Form::DEFAULTS, 'access' => []];
+            $recipient = $destination['recipient'] ?? null;
+            if (!is_string($recipient) || ($recipient !== '' && !Submission::validAddress($recipient))
+                || !is_array($destination['form']) || !Form::valid($destination['form'])
+                || !is_array($destination['access'])) { return false; }
+            foreach ($destination['access'] as $role => $permission) {
+                if (!is_string($role) || in_array($role, ['', 'guest', 'administrator'], true)
+                    || !in_array($permission, ['read', 'handle'], true)) { return false; }
             }
-            if ($recipient === '') {
+        }
+        return $this->transaction(function () use ($target, $original, $destination) {
+            if ($this->destination($target) !== $original) { return false; }
+            if ($destination === null || $destination['recipient'] === '') {
+                // Never replay old notifications when email is enabled again.
+                $this->query('UPDATE messages SET notify = 0, error = NULL WHERE target = ? AND accepted IS NULL', [$target]);
+            }
+            if ($destination === null) {
+                // A new team reusing a removed alias must not inherit its history.
+                $this->query('UPDATE messages SET detached = 1 WHERE target = ?', [$target]);
                 return $this->query('DELETE FROM destinations WHERE target = ?', [$target])->rowCount() === 1;
             }
-            $this->storeDestination($target, $recipient, $form);
+            $this->storeDestination($target, $destination);
             return true;
         });
     }
 
-    public function receive(string $id, string $target, string $recipient, array $fields, string $ip, array $form = Form::DEFAULTS): string
+    public function receive(string $id, string $target, array $destination, array $fields, string $ip): string
     {
-        return $this->transaction(function () use ($id, $target, $recipient, $fields, $ip, $form) {
-            if ($this->destination($target) !== ['recipient' => $recipient, 'form' => $form]) { return 'expired'; }
+        return $this->transaction(function () use ($id, $target, $destination, $fields, $ip) {
+            if ($this->destination($target) !== $destination) { return 'expired'; }
+            $recipient = $destination['recipient'];
             $previous = $this->query('SELECT target, payload FROM messages WHERE id = ?', [$id])->fetch();
             $data = ['recipient' => $recipient] + $fields;
             if ($previous) {
@@ -180,8 +208,8 @@ final class Inbox
                 [$source])->fetch();
             if ($counts['client'] >= 5 || $counts['total'] >= 100) { return 'limited'; }
             $this->query('INSERT INTO receipts VALUES (?, ?, ?)', [$id, $now, $source]);
-            $this->query('INSERT INTO messages(id, created, target, payload, due) VALUES (?, ?, ?, ?, ?)',
-                [$id, $now, $target, $this->vault->seal("message:$id:$target", $data), $now]);
+            $this->query('INSERT INTO messages(id, created, target, payload, due, notify) VALUES (?, ?, ?, ?, ?, ?)',
+                [$id, $now, $target, $this->vault->seal("message:$id:$target", $data), $now, (int) ($recipient !== '')]);
             return 'received';
         });
     }
@@ -190,7 +218,8 @@ final class Inbox
     {
         $this->query('DELETE FROM receipts WHERE created < ?', [$now - 7200]);
         $this->query('UPDATE receipts SET source = NULL WHERE source IS NOT NULL AND created <= ?', [$now - 600]);
-        $this->query('DELETE FROM messages WHERE accepted < ?', [$now - 30 * 86400]);
+        $this->query('DELETE FROM messages WHERE handled < ? AND (notify = 0 OR accepted < ?)',
+            [$now - 30 * 86400, $now - 30 * 86400]);
     }
 
     /** Run cleanup on visits as well as cron, without writing on every request. */
@@ -205,10 +234,18 @@ final class Inbox
         }
     }
 
+    public function usesMail(): bool
+    {
+        foreach ($this->destinations() as $destination) {
+            if ($destination['recipient'] !== '') { return true; }
+        }
+        return false;
+    }
+
     public function probeDue(): bool
     {
-        return (bool) $this->query('SELECT 1 FROM meta WHERE probe_until <= ? AND next_probe <= ?
-            AND EXISTS (SELECT 1 FROM destinations)', [time(), time()])->fetchColumn();
+        return (bool) $this->query('SELECT 1 FROM meta WHERE probe_until <= ? AND next_probe <= ?',
+            [time(), time()])->fetchColumn() && $this->usesMail();
     }
 
     public function monitor(callable $probe, bool $force = false): void
@@ -234,10 +271,12 @@ final class Inbox
     {
         $row = $this->query('SELECT worker, checked, connected,
             (SELECT MAX(accepted) FROM messages) AS lastAccepted,
-            (SELECT MIN(created) FROM messages WHERE accepted IS NULL) AS oldest,
-            (SELECT COUNT(*) FROM messages WHERE accepted IS NULL AND error IS NOT NULL) AS failed
+            (SELECT MIN(created) FROM messages WHERE notify = 1 AND accepted IS NULL) AS oldest,
+            (SELECT COUNT(*) FROM messages WHERE notify = 1 AND accepted IS NULL AND error IS NOT NULL) AS failed
             FROM meta')->fetch();
         $now = time();
+        $row['enabled'] = $this->usesMail();
+        if (!$row['enabled']) { $row['checked'] = $row['connected'] = null; }
         $row['overdue'] = $row['oldest'] !== null && $row['oldest'] <= $now - 900;
         $row['stale'] = $row['checked'] !== null && $row['checked'] <= $now - 7200;
         $row['scheduled'] = $row['worker'] > $now - 900;
@@ -247,17 +286,72 @@ final class Inbox
 
     public function pending(): int
     {
-        return (int) $this->query('SELECT COUNT(*) FROM messages WHERE accepted IS NULL')->fetchColumn();
+        return (int) $this->query('SELECT COUNT(*) FROM messages WHERE notify = 1 AND accepted IS NULL')->fetchColumn();
     }
 
-    public function page(int $page, bool $pending): array
+    /** Match exact roles, never the implicit role hierarchy of the system menu. */
+    private function grants(string $role): array
     {
-        $where = $pending ? ' WHERE accepted IS NULL' : '';
-        $count = $this->query('SELECT COUNT(*) FROM messages' . $where)->fetchColumn();
+        $grants = [];
+        foreach ($this->destinations() as $target => $destination) {
+            if (isset($destination['access'][$role])) { $grants[$target] = $destination['access'][$role]; }
+        }
+        return $grants;
+    }
+
+    // null = no access, distinct from an authorized but empty inbox.
+    public function attention(string $role): ?int
+    {
+        if ($role === 'administrator') {
+            return (int) $this->query('SELECT COUNT(*) FROM messages WHERE handled IS NULL')->fetchColumn();
+        }
+        $targets = array_keys($this->grants($role));
+        if (!$targets) { return null; }
+        $slots = implode(',', array_fill(0, count($targets), '?'));
+        return (int) $this->query("SELECT COUNT(*) FROM messages WHERE handled IS NULL AND detached = 0
+            AND target IN ($slots)", $targets)->fetchColumn();
+    }
+
+    public function mark(string $id, string $role, bool $handled): bool
+    {
+        return $this->transaction(function () use ($id, $role, $handled) {
+            if ($role !== 'administrator') {
+                $target = $this->query('SELECT target FROM messages WHERE id = ? AND detached = 0', [$id])->fetchColumn();
+                if (!$target || ($this->destination($target)['access'][$role] ?? null) !== 'handle') { return false; }
+            }
+            // Two people can handle the same request. Keep the first timestamp.
+            return $this->query('UPDATE messages SET handled = CASE WHEN ? THEN COALESCE(handled, ?) END WHERE id = ?',
+                [(int) $handled, time(), $id])->rowCount() === 1;
+        });
+    }
+
+    public function page(int $page, bool $pending, string $role, bool $attention = false): ?array
+    {
+        // Authorization, totals and content must see the same snapshot.
+        $this->db->beginTransaction();
+        try {
+            return $this->readPage($page, $pending, $role, $attention);
+        } finally {
+            $this->db->commit();
+        }
+    }
+
+    private function readPage(int $page, bool $pending, string $role, bool $attention): ?array
+    {
+        $admin = $role === 'administrator';
+        $grants = $admin ? [] : $this->grants($role);
+        if (!$admin && !$grants) { return null; }
+        $targets = array_keys($grants);
+        $slots = implode(',', array_fill(0, count($targets), '?'));
+        $scope = $admin ? '1' : "detached = 0 AND target IN ($slots)";
+        $where = " WHERE $scope";
+        if ($pending && $admin) { $where .= ' AND notify = 1 AND accepted IS NULL'; }
+        if ($attention) { $where .= ' AND handled IS NULL'; }
+        $count = $this->query('SELECT COUNT(*) FROM messages' . $where, $targets)->fetchColumn();
         $pages = max(1, (int) ceil($count / 20));
         $page = max(1, min($pages, $page));
         $rows = $this->query("SELECT * FROM messages $where ORDER BY created DESC, rowid DESC LIMIT 20 OFFSET ?",
-            [($page - 1) * 20])->fetchAll();
+            [...$targets, ($page - 1) * 20])->fetchAll();
         foreach ($rows as &$row) {
             try {
                 $row += $this->vault->open("message:$row[id]:$row[target]", $row['payload']);
@@ -265,9 +359,17 @@ final class Inbox
                 $row['unreadable'] = true;
             }
             unset($row['payload']);
+            if (!$admin) {
+                $row = array_intersect_key($row, array_flip(['id', 'target', 'created', 'handled', 'name',
+                    'email', 'subject', 'message', 'extra', 'unreadable']));
+            }
+            $row['canHandle'] = $admin || $grants[$row['target']] === 'handle';
         }
         unset($row);
-        return ['rows' => $rows, 'page' => $page, 'pages' => $pages, 'pending' => $this->pending(),
+        $attentionCount = (int) $this->query("SELECT COUNT(*) FROM messages WHERE $scope AND handled IS NULL", $targets)->fetchColumn();
+        $result = ['rows' => $rows, 'page' => $page, 'pages' => $pages, 'admin' => $admin, 'attention' => $attentionCount];
+        if (!$admin) { return $result; }
+        return $result + ['pending' => $this->pending(),
             'destinations' => (object) $this->destinations(), 'defaults' => Form::DEFAULTS,
             'health' => $this->health()];
     }
@@ -279,7 +381,7 @@ final class Inbox
 
     public function next(): ?string
     {
-        return $this->query('SELECT id FROM messages WHERE accepted IS NULL AND due <= ? AND locked_until <= ?
+        return $this->query('SELECT id FROM messages WHERE notify = 1 AND accepted IS NULL AND detached = 0 AND due <= ? AND locked_until <= ?
             ORDER BY due, rowid LIMIT 1', [time(), time()])->fetchColumn() ?: null;
     }
 
@@ -291,7 +393,7 @@ final class Inbox
     {
         $row = $this->transaction(function () use ($id, $retryTo) {
             $now = time();
-            $row = $this->query('SELECT * FROM messages WHERE id = ? AND accepted IS NULL AND locked_until <= ?',
+            $row = $this->query('SELECT * FROM messages WHERE id = ? AND notify = 1 AND accepted IS NULL AND locked_until <= ?',
                 [$id, $now])->fetch();
             if (!$row || ($retryTo === null && $row['due'] > $now)) { return null; }
             $context = "message:$id:$row[target]";
@@ -303,10 +405,10 @@ final class Inbox
             }
             $current = $this->recipient($row['target']);
             if ($retryTo !== null) {
-                if ($retryTo !== $current) { return null; }
+                if (!$current || $retryTo !== $current) { return null; }
                 $data['recipient'] = $retryTo;
                 $row['payload'] = $this->vault->seal($context, $data);
-            } elseif ($current !== $data['recipient']) {
+            } elseif ($row['detached'] || !$current || $current !== $data['recipient']) {
                 $this->query("UPDATE messages SET error = 'destination', due = ? WHERE id = ?", [$now + 21600, $id]);
                 return null;
             }

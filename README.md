@@ -98,9 +98,10 @@ CSS with custom properties, so there is no build step.
 
 ### `contactinbox` — Contact Inbox
 
-Saves contact form submissions in a private administrator inbox before sending
-SMTP notifications. Each form names a destination such as `membership` or
-`press` without publishing the mailbox address. Includes encrypted storage,
+Saves every submission in a private online inbox. Each form can also send
+SMTP notifications without publishing the mailbox address. Administrators
+can grant read or handling access by role per destination. Open messages
+stay visible even after email delivery. Includes encrypted storage,
 custom fields and privacy notices, optional local CAPTCHA, delivery health
 checks and automatic retries with or without cron. English and German forms.
 

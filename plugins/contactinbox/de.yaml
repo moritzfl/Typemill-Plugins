@@ -1,4 +1,41 @@
 CONTACT_INBOX: Kontaktpostfach
+REFRESH: Aktualisieren
+ALL: Alle
+REMOVE: Entfernen
+PREVIOUS: Zurück
+NEXT: Weiter
+MESSAGE: Nachricht
+TYPE: Typ
+MEMBER: Mitglied
+CONTRIBUTOR: Mitwirkender
+MANAGER: Manager
+EVERY_MESSAGE_STAYS_OPEN_UNTIL_SOMEONE_MARKS_IT_HANDLED_EMAIL_DELIVERY_DOES_NOT_CHANGE_THIS_LIST: 'Jede Nachricht bleibt offen, bis sie als erledigt markiert wird. Der E-Mail-Versand ändert daran nichts.'
+INBOX_ONLY: Nur Postfach
+INBOX_AND_EMAIL: Postfach und E-Mail
+ALSO_SEND_EMAIL_NOTIFICATIONS: Zusätzlich per E-Mail benachrichtigen
+INBOX_ONLY_NO_EMAIL_ADDRESS_OR_SMTP_SETUP_NEEDED: 'Nur Postfach. Keine Empfängeradresse oder SMTP-Einrichtung nötig.'
+SAVING_WILL_CANCEL_PENDING_EMAILS_FOR_THIS_DESTINATION_MESSAGES_STAY_IN_THE_INBOX: 'Beim Speichern wird der ausstehende E-Mail-Versand für dieses Ziel abgebrochen. Die Nachrichten bleiben im Postfach.'
+INBOX_ACCESS: Postfachzugriff
+ADDITIONAL_ROLES: Zusätzliche Rollen
+ADMINISTRATORS_ONLY: Nur Administratoren
+ADMINISTRATORS: Administratoren
+GRANTS_APPLY_TO_EVERYONE_WITH_THAT_EXACT_ROLE_INCLUDING_EXISTING_MESSAGES_FOR_THIS_DESTINATION_ONLY_ADMINISTRATORS_MANAGE_SETTINGS_AND_DELETE_MESSAGES: 'Der Zugriff gilt für alle mit genau dieser Rolle, auch für vorhandene Nachrichten dieses Ziels. Nur Administratoren dürfen Einstellungen ändern und Nachrichten löschen.'
+NO_ACCESS: Kein Zugriff
+READ_ONLY: Nur lesen
+READ_AND_MARK_HANDLED: Lesen und als erledigt markieren
+NEEDS_ATTENTION: Offen
+HANDLED: Erledigt
+MARK_HANDLED: Als erledigt markieren
+REOPEN: Wieder öffnen
+REFERENCE: Referenz
+PENDING_EMAIL: Ausstehende E-Mails
+ALL_CAUGHT_UP: Alle Nachrichten erledigt.
+HANDLED_MESSAGES_ARE_KEPT_FOR_30_DAYS_OR_LONGER_IF_EMAIL_IS_PENDING: 'Erledigte Nachrichten bleiben 30 Tage gespeichert, bei ausstehendem Versand länger.'
+MESSAGE_MARKED_HANDLED: Nachricht als erledigt markiert.
+MESSAGE_REOPENED: Nachricht wieder geöffnet.
+DESTINATION_SAVED: Ziel gespeichert.
+DESTINATION_REMOVED: Ziel entfernt.
+ACCESS_DENIED_OR_SESSION_EXPIRED_RELOAD_THE_PAGE: 'Zugriff verweigert oder Sitzung abgelaufen. Bitte laden Sie die Seite neu.'
 FORM_FIELDS_AND_PRIVACY: Formularfelder und Datenschutz
 LEAVE_LABELS_BLANK_TO_USE_THE_SITE_LANGUAGE_EMAIL_AND_MESSAGE_ARE_REQUIRED: 'Leere Beschriftungen verwenden die Sprache der Website. E-Mail und Nachricht sind Pflichtfelder.'
 SUBJECT: Betreff
@@ -36,14 +73,12 @@ SMTP_NOT_CHECKED_YET: SMTP noch nicht geprüft
 SMTP_CHECK_OVERDUE: SMTP-Prüfung überfällig
 SMTP_CONNECTED: SMTP verbunden
 SMTP_CONNECTION_FAILED: SMTP-Verbindung fehlgeschlagen
-DESTINATIONS: Empfänger
+DESTINATIONS: Formularziele
 PASTE_THE_SHORTCODE_ON_ITS_OWN_LINE_VISITORS_SEE_THE_ALIAS_ONLY: 'Fügen Sie den Shortcode in eine eigene Zeile ein. Besucher sehen nur den Alias.'
 SEND_TEST: Test senden
 RECIPIENT: E-Mail-Adresse
-ADD_DESTINATION: Empfänger hinzufügen
+ADD_DESTINATION: Ziel hinzufügen
 MESSAGES: Nachrichten
-PENDING_ONLY: Nur ausstehende
-SMTP_ACCEPTANCE_DOES_NOT_CONFIRM_INBOX_DELIVERY_ACCEPTED_MESSAGES_ARE_KEPT_FOR_30_DAYS: 'Die SMTP-Annahme bestätigt keine Zustellung ins Postfach. Angenommene Nachrichten werden 30 Tage aufbewahrt.'
 NO_MESSAGES_HERE: Keine Nachrichten vorhanden.
 ATTEMPTS: Versuche
 ACCEPTED_BY_SMTP: Vom SMTP-Server angenommen
@@ -54,7 +89,7 @@ SENDING…: Wird gesendet …
 ON_HOLD: Angehalten
 CHECK_SMTP_SETTINGS: SMTP-Einstellungen prüfen
 PENDING: Ausstehend
-REMOVE_THIS_DESTINATION_ITS_FORMS_WILL_STOP_ACCEPTING_MESSAGES: 'Empfänger entfernen? Die zugehörigen Formulare nehmen dann keine Nachrichten mehr an.'
+REMOVE_THIS_DESTINATION_ITS_FORMS_WILL_STOP_ACCEPTING_MESSAGES_PENDING_EMAILS_WILL_BE_CANCELED_ONLY_ADMINISTRATORS_WILL_RETAIN_ACCESS_TO_ITS_MESSAGES: 'Ziel entfernen? Die Formulare nehmen dann keine Nachrichten mehr an. Ausstehende E-Mails werden abgebrochen. Nur Administratoren behalten Zugriff auf die Nachrichten.'
 PERMANENTLY_DELETE_THIS_MESSAGE_AND_CANCEL_ANY_PENDING_NOTIFICATION: 'Diese Nachricht endgültig löschen und ausstehende Benachrichtigungen abbrechen?'
 SEND_THIS_MESSAGE_TO_THE_NEW_RECIPIENT: 'Diese Nachricht an den neuen Empfänger senden?'
 CHECK_THE_ALIAS_AND_EMAIL_ADDRESS_THE_ENTRY_MAY_HAVE_CHANGED: 'Prüfen Sie Alias und E-Mail-Adresse. Der Eintrag wurde möglicherweise geändert.'

@@ -22,10 +22,12 @@ const meta = join(root, 'content/98-contact-fixture.yaml')
 const ca = '/usr/local/share/ca-certificates/contactinbox-fixture.crt'
 const username = 'inbox' + randomBytes(5).toString('hex')
 const user = join(root, `settings/users/${username}.yaml`)
+const delegate = username + 'staff'
+const staffFile = join(root, `settings/users/${delegate}.yaml`)
 const password = randomBytes(16).toString('hex')
 const original = readFileSync(settings)
 const originalSecrets = existsSync(secrets) ? readFileSync(secrets) : null
-for (const path of [inbox, keyFile, fixture, meta, user, ca]) assert(!existsSync(path), 'Fixture path already in use: ' + path)
+for (const path of [inbox, keyFile, fixture, meta, user, staffFile, ca]) assert(!existsSync(path), 'Fixture path already in use: ' + path)
 const temp = mkdtempSync('/var/www/tests/contact-fixture-')
 const php = (code, input) => execFileSync('php', ['-r', `require '${root}/system/vendor/autoload.php'; ${code}`], { input })
 const sql = query => php(`(new PDO('sqlite:${inbox}/.inbox.sqlite'))->exec(stream_get_contents(STDIN));`, query)
@@ -86,7 +88,7 @@ function observe(page) {
         const url = message.location().url
         if (message.type() === 'error' && !/favicon|contactinbox\/submit/.test(url)) errors.push(`${url}: ${message.text()}`)
     })
-    page.setDefaultTimeout(8000)
+    page.setDefaultTimeout(15000)
 }
 
 try {
@@ -125,6 +127,7 @@ try {
     for (const target of ['team', 'press']) {
         await admin.$eval('.ci-targets', node => { node.open = true })
         await admin.type('.ci [name=target]', target)
+        await admin.click('.ci [name=notify]')
         await admin.type('.ci [name=recipient]', `private-${target}@example.org`)
         await click('.ci-targets .ci-primary')
         assert.match(await admin.$eval('.ci-targets', node => node.textContent), new RegExp(`target="${target}"`))
@@ -204,6 +207,7 @@ try {
     assert.equal(await admin.$eval('.ci-message', node => node.textContent), text)
     assert.equal(await admin.$('.ci-message img'), null)
     assert.match(await admin.$eval('.ci-row', node => node.textContent), /Pending/)
+    assert.match(await admin.$eval('.ci-attention', node => node.innerText), /Needs attention \(1\)/)
     assert.match(await admin.$eval('#systemNavigation', node => node.textContent), /1 pending/)
     assert.match(await admin.$eval('.ci-health summary', el => el.innerText), /Failed notifications: 1/)
     reject = false
@@ -217,6 +221,7 @@ try {
     assert.equal(report.connected, 1)
     await open()
     assert.match(await admin.$eval('.ci-row', node => node.textContent), /Accepted by SMTP/)
+    assert.match(await admin.$eval('.ci-attention', node => node.innerText), /Needs attention \(1\)/)
     assert.equal(messages.length, 3)
     assert.deepEqual(messages[2].envelope, ['MAIL FROM:<site@example.org>', 'RCPT TO:<private-team@example.org>'])
     assert.match(messages[2].body, /Reply-To: visitor@example.org/)
@@ -280,7 +285,7 @@ try {
     await open()
     await admin.$eval('.ci-targets', el => { el.open = true })
     await admin.click('.ci-target:nth-of-type(2) button:nth-child(2)')
-    await admin.click('.ci-options summary')
+    await admin.click('.ci-fields summary')
     await admin.select('.ci-options [name=nameMode]', 'hidden')
     await admin.select('.ci-options [name=subjectMode]', 'required')
     await admin.type('.ci-options [name=subject]', 'Question about')
@@ -317,7 +322,7 @@ try {
 
     await admin.$eval('.ci-targets', el => { el.open = true })
     await admin.click('.ci-target:nth-of-type(2) button:nth-child(2)')
-    await admin.click('.ci-options summary')
+    await admin.click('.ci-fields summary')
     await admin.select('[name=challenge]', 'image')
     await click('.ci-targets .ci-primary')
     await visit()
@@ -328,10 +333,136 @@ try {
     assert.equal((await post({})).status, 403)
     console.log('ok: local text and image CAPTCHA, wrong-answer limits')
 
+    const api = (page, endpoint, body) => page.evaluate(async (endpoint, body) => {
+        const response = await fetch('/api/v1/contactinbox/' + endpoint, {
+            method: body ? 'POST' : 'GET', body: JSON.stringify(body),
+            headers: { 'X-Session-Auth': 'true', 'Content-Type': 'application/json', Accept: 'application/json' },
+        })
+        return { status: response.status, data: await response.json() }
+    }, endpoint, body)
+    const edit = async target => {
+        await admin.$eval('.ci-targets', el => { el.open = true })
+        await admin.$$eval('.ci-target', (rows, target) => rows.find(el => el.querySelector('code').textContent.includes(`"${target}"`))
+            .querySelector('.ci-edit').click(), target)
+        await admin.waitForFunction(target => document.querySelector('.ci [name=target]').value === target, {}, target)
+    }
+    const asRole = role => writeFileSync(staffFile,
+        `username: ${delegate}\nemail: staff@example.org\nuserrole: ${role}\npassword: ${hash}\ndarkmode: true\n`)
+    asRole('member')
+    const staff = await (await browser.createBrowserContext()).newPage()
+    staff.on('pageerror', e => errors.push(e.message))
+    await staff.setViewport({ width: 360, height: 780 })
+    await staff.goto(base + '/tm/login')
+    await staff.type('[name=username]', delegate)
+    await staff.type('[name=password]', password)
+    await Promise.all([staff.waitForNavigation(), staff.click('[type=submit]')])
+    assert(!staff.url().includes('/tm/login'))
+    assert.equal((await api(staff, 'state')).status, 403)
+    assert.equal((await staff.goto(base + '/tm/contactinbox')).status(), 403)
+    await edit('press')
+    await admin.click('.ci-access summary')
+    await admin.select('[name=access-member]', 'read')
+    await admin.select('[name=access-editor]', 'handle')
+    await click('.ci-targets .ci-primary')
+    await staff.goto(base + '/tm/account')
+    await staff.waitForSelector('#systemNavigation a[href$="/tm/contactinbox"]')
+    assert.match(await staff.$eval('#systemNavigation', el => el.textContent), /1 open/)
+    await staff.click('#systemNavigation button')
+    await Promise.all([staff.waitForNavigation(), staff.click('#systemNavigation a[href$="/tm/contactinbox"]')])
+    await staff.waitForSelector('.ci-row')
+    assert(await staff.evaluate(() => document.documentElement.scrollWidth <= innerWidth && !data.settings))
+    const scoped = (await api(staff, 'state?pending=1&target=team')).data
+    assert.deepEqual(scoped.rows.map(row => row.target), ['press'])
+    assert.doesNotMatch(JSON.stringify(scoped), /private-|recipient|destinations|worker|health|attempts|smtp|team/i)
+    const id = scoped.rows[0].id
+    await staff.click('.ci-row summary')
+    assert.equal(await staff.$('.ci-targets, .ci-health, .ci-row button'), null)
+    assert.equal((await api(staff, 'mark', { id, handled: true })).status, 403)
+    assert.equal((await api(staff, 'action', { action: 'delete', id })).status, 403)
+    asRole('editor')
+    assert.equal((await api(staff, 'mark', { id: saved.reference, handled: true })).status, 403)
+    await staff.reload()
+    await staff.waitForSelector('.ci-attention')
+    await staff.click('.ci-attention')
+    await staff.waitForSelector('.ci-attention[aria-pressed=true]')
+    await staff.click('.ci-row summary')
+    await staff.click('.ci-mark')
+    await staff.waitForSelector('.ci-empty')
+    assert.equal((await api(staff, 'state')).data.attention, 0)
+    assert.doesNotMatch(await staff.$eval('#systemNavigation', node => node.textContent), /1 open/)
+    const marked = (await api(admin, 'state')).data
+    assert(marked.rows.find(row => row.id === id).handled)
+    assert.equal(marked.attention, marked.rows.length - 1)
+    assert.equal((await api(staff, 'mark', { id, handled: false })).status, 200)
+    await edit('press')
+    await admin.$eval('.ci-access', el => { el.open = true })
+    await admin.select('[name=access-editor]', '')
+    await click('.ci-targets .ci-primary')
+    assert.equal((await api(staff, 'state')).status, 403)
+    assert.equal((await api(staff, 'mark', { id, handled: true })).status, 403)
+    await staff.goto(base + '/tm/account')
+    await staff.waitForSelector('#systemNavigation a')
+    assert.equal(await staff.$('#systemNavigation a[href$="/tm/contactinbox"]'), null)
+    console.log('ok: real account navigation, exact role grants, shared handling, scoped counts, forbidden actions and revocation')
+
+    await admin.$eval('.ci-targets', node => { node.open = true })
+    await admin.type('.ci [name=target]', 'unknown')
+    assert.equal(await admin.$('.ci [name=recipient]'), null)
+    await click('.ci-targets .ci-primary')
+    const authBefore = authenticated
+    sql('UPDATE receipts SET source = NULL')
+    const submitLocal = async message => {
+        await visitor.goto(base + '/contact-fixture')
+        const forms = await visitor.$$('.ci-form')
+        assert.equal(forms.length, 3)
+        await fill(forms[2])
+        await (await forms[2].$('textarea')).type(message)
+        await (await forms[2].$('button')).click()
+        await visitor.waitForFunction(form => !form.querySelector('fieldset') || !form.querySelector('fieldset').disabled,
+            { timeout: 35000 }, forms[2])
+        assert.match(await forms[2].$eval('[role=status]', el => el.innerText), /Reference: [0-9a-f]{24}/)
+    }
+    await submitLocal('Local and SMTP side by side')
+    await open()
+    await admin.click('.ci-row summary')
+    assert.match(await admin.$eval('.ci-message', el => el.textContent), /Local and SMTP/)
+    assert.equal(await admin.$('.ci-row .ci-primary'), null)
+    assert.equal((await api(admin, 'state')).data.pending, 0)
+    for (const target of ['press', 'team']) {
+        await edit(target)
+        await admin.click('.ci [name=notify]')
+        await click('.ci-targets .ci-primary')
+    }
+    sql('UPDATE meta SET next_probe = 0, connected = 0, checked = 1')
+    await submitLocal('Inbox without mail')
+    execFileSync('php', [join(root, 'plugins/contactinbox/worker.php')])
+    const local = JSON.parse(execFileSync('php', [join(root, 'plugins/contactinbox/worker.php'), '--check']))
+    assert.equal(local.enabled, false)
+    assert.equal(local.warning, false)
+    assert.equal(local.pending, 0)
+    assert.equal(local.attention, 7)
+    assert.equal(authenticated, authBefore, 'Unexpected SMTP activity for local messages or checks')
+    configure('de', '')
+    await open()
+    assert.equal(await admin.$('.ci-health, .ci-warning'), null)
+    assert.match(await admin.$eval('.ci-attention', el => el.innerText), /Offen \(7\)/)
+    assert.match(await admin.$eval('#systemNavigation', el => el.textContent), /Kontaktpostfach \(7 offen\)/)
+    await admin.click('.ci-targets summary')
+    await admin.click('.ci-access summary')
+    assert(await admin.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    assert.match(await admin.$eval('.ci-access', el => el.innerText), /Nur Administratoren/)
+    assert.match(await admin.$eval('.ci-access', el => el.innerText), /Mitglied/)
+    await admin.click('.ci-row summary')
+    assert.match(await admin.$eval('.ci-row .ci-mark', el => el.innerText), /Als erledigt markieren/)
+    await click('.ci-row .ci-mark')
+    assert.match(await admin.$eval('.ci-attention', el => el.innerText), /Offen \(6\)/)
+    assert.match(await admin.$eval('#systemNavigation', el => el.textContent), /Kontaktpostfach \(6 offen\)/)
+    console.log('ok: inbox only, coexistence with SMTP, German status and no mail probes or warnings')
+
     writeFileSync(user, readFileSync(user, 'utf8').replace('userrole: administrator', 'userrole: manager'))
     assert.equal(await admin.evaluate(async () => (await fetch('/api/v1/contactinbox/state', { headers: { 'X-Session-Auth': 'true' } })).status), 403)
     assert.deepEqual(errors.filter(error => !/contactinbox\/state: .*403/.test(error)), [])
-    console.log('ok: alias routing, German, mobile, manual retry, administrator-only inbox')
+    console.log('ok: alias routing, German, mobile, manual retry, no implicit manager access')
 } finally {
     await browser?.close()
     server?.close()
@@ -339,10 +470,12 @@ try {
     writeFileSync(settings, original)
     if (originalSecrets) writeFileSync(secrets, originalSecrets)
     else rmSync(secrets, { force: true })
-    for (const path of [user, fixture, meta, inbox, keyFile, temp]) rmSync(path, { recursive: true, force: true })
-    clear()
     if (existsSync(ca)) {
         rmSync(ca)
         execFileSync('update-ca-certificates', ['--fresh'], { stdio: 'pipe' })
     }
+    for (const path of [user, staffFile, fixture, meta, inbox, keyFile, temp]) {
+        rmSync(path, { recursive: true, force: true, maxRetries: 5 })
+    }
+    clear()
 }

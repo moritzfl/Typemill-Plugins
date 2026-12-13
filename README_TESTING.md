@@ -88,7 +88,8 @@ reading time. `court-club.mjs` scrolls wide tables by keyboard at 320–390 px.
 measures rendered Link Buttons and highlighted tokens. `plugin-readmemd.mjs`
 checks public labels and requests for optional script bundles.
 
-`contactinbox.mjs` exercises encrypted destinations and messages, administrator permissions,
+`contactinbox.mjs` exercises encrypted destinations and messages, inbox-only
+and combined email delivery, role-scoped access, revocation and shared handling,
 anonymous forms with and without JavaScript, custom fields and consent, both
 local CAPTCHA modes, failed writes, duplicate submissions, connection checks
 and delivery recovery via cron, page visits and manual retry. It uses a local

@@ -21,17 +21,20 @@ try {
         exit(1);
     }
     $inbox = new Inbox(contactinbox::directory());
-    $smtp = new Smtp($settings);
+    $smtp = $inbox->usesMail() ? new Smtp($settings) : null;
     if (($argv[1] ?? '') === '--check') {
         // An external monitor must be able to detect a stopped worker without
         // resetting its heartbeat or delivering any queued mail.
         $health = $inbox->health();
-        $health['configured'] = $smtp->configured();
+        $health['configured'] = $smtp?->configured();
         $health['pending'] = $inbox->pending();
+        $health['attention'] = $inbox->attention('administrator');
         echo json_encode($health, JSON_THROW_ON_ERROR) . "\n";
+        if (!$smtp) { exit($health['pending'] ? 1 : 0); }
         exit($health['configured'] && $health['scheduled'] && $health['connected'] && !$health['warning'] ? 0 : 1);
     }
     $inbox->tick();
+    if (!$smtp) { exit($inbox->pending() ? 1 : 0); }
     $failed = 0;
     for ($i = 0; $i < 20 && ($id = $inbox->next()); $i++) {
         if (!$inbox->deliver($id, [$smtp, 'send'])) { $failed++; }

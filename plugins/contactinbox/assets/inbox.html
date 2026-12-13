@@ -6,10 +6,11 @@
     <p v-if="error" class="ci-notice ci-warning" role="alert">{{ error }}</p>
     <p v-if="notice" class="ci-notice" role="status">{{ notice }}</p>
     <template v-if="state">
-        <p v-if="!state.smtp" class="ci-notice ci-warning">
+        <p class="ci-muted">{{ t('Every message stays open until someone marks it handled. Email delivery does not change this list.') }}</p>
+        <p v-if="state.admin && state.health.enabled && !state.smtp" class="ci-notice ci-warning">
             {{ t('Messages are saved locally. Set up SMTP with TLS in System → Email to send notifications.') }}
         </p>
-        <details class="ci-health ci-notice" :class="{ 'ci-warning': state.health.warning }" :open="state.health.warning">
+        <details v-if="state.admin && state.health.enabled" class="ci-health ci-notice" :class="{ 'ci-warning': state.health.warning }" :open="state.health.warning">
             <summary>
                 <strong>{{ t('Delivery health') }}</strong> · {{ connection() }}
                 <span v-if="state.health.failed"> · {{ t('Failed notifications') }}: {{ state.health.failed }}</span>
@@ -28,30 +29,52 @@
                 <button :disabled="busy" @click="act({ action: 'probe' })">{{ t('Check connection now') }}</button>
             </div>
         </details>
-        <details class="ci-targets" :open="!Object.keys(state.destinations).length || !state.rows.length">
+        <details v-if="state.admin" class="ci-targets" :open="!Object.keys(state.destinations).length">
             <summary>{{ t('Destinations') }} ({{ Object.keys(state.destinations).length }})</summary>
             <div class="ci-body">
                 <p>{{ t('Paste the shortcode on its own line. Visitors see the alias only.') }}</p>
-                <div class="ci-target" v-for="({recipient, form}, target) in state.destinations" :key="target">
-                    <div><code>[:contactinbox target="{{ target }}":]</code><br>{{ recipient }}</div>
+                <div class="ci-target" v-for="(destination, target) in state.destinations" :key="target">
+                    <div><code>[:contactinbox target="{{ target }}":]</code>
+                        <p>{{ destination.recipient ? t('Inbox and email') + ' · ' + destination.recipient : t('Inbox only') }}</p>
+                        <small>{{ accessLabel(destination.access) }}</small>
+                    </div>
                     <div class="ci-actions">
-                        <button :disabled="busy" @click="act({ action: 'test', target, recipient })">{{ t('Send test') }}</button>
-                        <button :disabled="busy" @click="edit(target, recipient, form)">{{ t('Edit') }}</button>
-                        <button :disabled="busy" @click="remove(target, recipient, form)">{{ t('Remove') }}</button>
+                        <button v-if="destination.recipient" :disabled="busy" @click="act({ action: 'test', target, recipient: destination.recipient })">{{ t('Send test') }}</button>
+                        <button class="ci-edit" :disabled="busy" @click="edit(target, destination)">{{ t('Edit') }}</button>
+                        <button :disabled="busy" @click="remove(target, destination)">{{ t('Remove') }}</button>
                     </div>
                 </div>
-                <form v-if="draft" @submit.prevent="act({ action: 'save', ...draft })">
+                <form v-if="draft" @submit.prevent="save">
                     <div class="ci-actions">
                     <label>{{ t('Alias') }}
                         <input required name="target" placeholder="membership" pattern="[a-z][a-z0-9_\-]{0,39}"
-                            maxlength="40" v-model.trim="draft.target" :readonly="!!draft.previous" :disabled="busy">
+                            maxlength="40" v-model.trim="draft.target" :readonly="!!draft.original" :disabled="busy">
                     </label>
-                    <label>{{ t('Recipient') }}
-                        <input ref="address" required type="email" name="recipient" maxlength="254"
-                            placeholder="team@example.org" v-model.trim="draft.recipient" :disabled="busy">
+                    <label class="ci-check"><input ref="notify" type="checkbox" name="notify" v-model="draft.notify" :disabled="busy">
+                        {{ t('Also send email notifications') }}
                     </label>
                     </div>
-                    <details class="ci-options" :key="draft.previous">
+                    <label class="ci-address" v-if="draft.notify">{{ t('Recipient') }}
+                        <input required type="email" name="recipient" maxlength="254"
+                            placeholder="team@example.org" v-model.trim="draft.recipient" :disabled="busy">
+                    </label>
+                    <p v-else-if="draft.original?.recipient" class="ci-warning">{{ t('Saving will cancel pending emails for this destination. Messages stay in the inbox.') }}</p>
+                    <p v-else class="ci-muted">{{ t('Inbox only. No email address or SMTP setup needed.') }}</p>
+                    <details class="ci-options ci-access" :key="'access:' + draft.target">
+                        <summary>{{ t('Inbox access') }} · {{ accessLabel(draft.access) }}</summary>
+                        <fieldset :disabled="busy">
+                            <legend>{{ t('Additional roles') }}</legend>
+                            <p class="ci-muted">{{ t('Grants apply to everyone with that exact role, including existing messages for this destination. Only administrators manage settings and delete messages.') }}</p>
+                            <label v-for="role in state.roles" :key="role">{{ t(role) }}
+                                <select :name="'access-' + role" v-model="draft.access[role]">
+                                    <option value="">{{ t('No access') }}</option>
+                                    <option value="read">{{ t('Read only') }}</option>
+                                    <option value="handle">{{ t('Read and mark handled') }}</option>
+                                </select>
+                            </label>
+                        </fieldset>
+                    </details>
+                    <details class="ci-options ci-fields" :key="draft.original?.recipient">
                         <summary>{{ t('Form fields and privacy') }}</summary>
                         <fieldset :disabled="busy">
                             <p class="ci-muted">{{ t('Leave labels blank to use the site language. Email and message are required.') }}</p>
@@ -92,46 +115,56 @@
                         </fieldset>
                     </details>
                     <div class="ci-actions">
-                        <button class="ci-primary" :disabled="busy">{{ draft.previous ? t('Save') : t('Add destination') }}</button>
-                        <button type="button" v-if="draft.previous" :disabled="busy" @click="edit()">{{ t('Cancel') }}</button>
+                        <button class="ci-primary" :disabled="busy">{{ draft.original ? t('Save') : t('Add destination') }}</button>
+                        <button type="button" v-if="draft.original" :disabled="busy" @click="edit()">{{ t('Cancel') }}</button>
                     </div>
                 </form>
             </div>
         </details>
-        <div class="ci-line">
+        <div class="ci-line ci-filters">
             <h2 class="text-xl font-bold">{{ t('Messages') }}</h2>
-            <button type="button" :aria-pressed="pending" :disabled="busy" @click="load(1, !pending)">
-                {{ t('Pending only') }} ({{ state.pending }})
-            </button>
+            <div class="ci-actions" role="group" :aria-label="t('Messages')">
+                <button :aria-pressed="filter === 'all'" :disabled="busy" @click="load(1, 'all')">{{ t('All') }}</button>
+                <button class="ci-attention" :aria-pressed="filter === 'attention'" :disabled="busy" @click="load(1, 'attention')">
+                    {{ t('Needs attention') }} ({{ state.attention }})
+                </button>
+                <button v-if="state.admin && (state.health.enabled || state.pending || filter === 'pending')" :aria-pressed="filter === 'pending'" :disabled="busy" @click="load(1, 'pending')">
+                    {{ t('Pending email') }} ({{ state.pending }})
+                </button>
+            </div>
         </div>
-        <p class="ci-muted">{{ t('SMTP acceptance does not confirm inbox delivery. Accepted messages are kept for 30 days.') }}</p>
-        <p v-if="!state.rows.length" class="ci-empty">{{ t('No messages here.') }}</p>
+        <p class="ci-muted">{{ t('Handled messages are kept for 30 days or longer if email is pending.') }}</p>
+        <p v-if="!state.rows.length" class="ci-empty" role="status">{{ t(filter === 'attention' ? 'All caught up.' : 'No messages here.') }}</p>
         <details v-for="row in state.rows" :key="row.id" class="ci-row">
             <summary>
                 <span class="ci-line">
-                    <strong>{{ row.unreadable ? t('Cannot decrypt message') : row.name || row.email }}</strong>
-                    <span :class="row.accepted ? 'ci-ok' : 'ci-pending'">{{ delivery(row) }}</span>
+                    <strong>{{ row.unreadable ? t('Cannot decrypt message') : row.subject || row.name || row.email }}</strong>
+                    <span :class="row.handled ? 'ci-muted' : 'ci-open'">{{ t(row.handled ? 'Handled' : 'Needs attention') }}</span>
                 </span>
-                <span class="ci-muted">{{ row.target }} · {{ date(row.created) }} · {{ row.id }}</span>
+                <span class="ci-muted">{{ row.subject ? (row.name || row.email) + ' · ' : '' }}{{ row.target }} · {{ date(row.created) }}</span>
+                <span v-if="state.admin && row.notify" :class="row.accepted ? 'ci-ok' : 'ci-pending'"> · {{ delivery(row) }}</span>
             </summary>
             <div class="ci-body">
                 <p v-if="row.unreadable" role="alert">{{ t('Check the inbox backup. This message failed authentication.') }}</p>
-                <p v-else>{{ row.email }} → {{ row.recipient }}</p>
-                <strong v-if="row.subject">{{ row.subject }}</strong>
+                <p v-else><a :href="'mailto:' + encodeURIComponent(row.email).replace('%40', '@')">{{ row.email }}</a><span v-if="state.admin && row.notify"> → {{ row.recipient }}</span></p>
                 <p v-for="field in row.extra" class="ci-extra"><strong>{{ field.label }}:</strong> {{ field.value }}</p>
                 <p class="ci-message">{{ row.message }}</p>
                 <p class="ci-muted" v-if="row.consent">{{ t('Confirmed') }}: {{ row.consent }} {{ row.policy }}</p>
-                <p class="ci-muted">{{ t('Attempts') }}: {{ row.attempts }}
+                <p class="ci-muted">{{ t('Reference') }}: {{ row.id }}<span v-if="row.handled"> · {{ t('Handled') }}: {{ date(row.handled) }}</span></p>
+                <p v-if="state.admin && row.notify" class="ci-muted">{{ t('Attempts') }}: {{ row.attempts }}
                     <template v-if="row.accepted"> · {{ t('Accepted by SMTP') }}: {{ date(row.accepted) }}</template>
                     <template v-else-if="!changed(row)"> · {{ t('Next attempt from') }}: {{ date(Math.max(row.due, row.locked_until)) }}</template>
                 </p>
-                <p v-if="!row.unreadable && !row.accepted && changed(row)" class="ci-notice ci-warning">
+                <p v-if="state.admin && row.notify && !row.unreadable && !row.accepted && changed(row)" class="ci-notice ci-warning">
                     {{ t('Destination changed or removed. Automatic sending is paused.') }}
                 </p>
                 <div class="ci-actions">
-                    <button class="ci-primary" v-if="!row.unreadable && !row.accepted && state.destinations[row.target]"
+                    <button class="ci-mark" v-if="row.canHandle && !row.unreadable" :disabled="busy" @click="mark(row)">
+                        {{ t(row.handled ? 'Reopen' : 'Mark handled') }}
+                    </button>
+                    <button class="ci-primary" v-if="state.admin && row.notify && !row.unreadable && !row.accepted && state.destinations[row.target]?.recipient"
                         :disabled="busy || row.locked_until > now" @click="retry(row)">{{ t('Retry now') }}</button>
-                    <button :disabled="busy || row.locked_until > now" @click="discard(row)">{{ t('Delete') }}</button>
+                    <button v-if="state.admin" :disabled="busy || row.locked_until > now" @click="discard(row)">{{ t('Delete') }}</button>
                 </div>
             </div>
         </details>

@@ -1,6 +1,6 @@
 name: Contact Inbox
 version: 1.0.0
-description: 'Receive contact forms privately and notify named destinations over SMTP. Set up destinations and review messages under System → Contact inbox.'
+description: 'Receive and track contact messages in a private inbox, with optional email notifications and role-based access. Set up forms under System → Contact inbox.'
 author: Moritz
 homepage: https://github.com/moritzfl/Typemill-Plugins
 license: GPL-2.0

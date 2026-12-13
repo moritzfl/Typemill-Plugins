@@ -1,27 +1,30 @@
 # Contact Inbox
 
-A contact form for Typemill with a private inbox and SMTP notifications. The visitor
-gets a reference **only after the message is committed to disk**. SMTP can be down
-and an administrator can still read and answer the message.
+Every submission goes to the private online inbox first. Email notifications
+are optional per form. The visitor gets a reference **only after the message
+is committed to disk**. You can check the original online even if an email
+bounces, goes to spam or never leaves the server.
 
 ## Set up
 
 1. Copy `contactinbox` into `plugins/` and activate **Contact Inbox**. Tested with
-   Typemill 2.29.0, PHP 8.5, PDO SQLite, sodium, mbstring, OpenSSL and the PHPMailer bundled
-   with Typemill. Use HTTPS and a persistent local filesystem.
-2. In **System → Email**, configure Mail From, SMTP host, port and security.
+   Typemill 2.29.0, PHP 8.5, PDO SQLite, sodium and mbstring. Use HTTPS and
+   a persistent local filesystem.
+2. **Only if you want email as well:** In **System → Email**, configure Mail From, SMTP host, port and security.
    Choose **TLS/STARTTLS** (usually 587) or **SSL/TLS** (usually 465). Enable
    authentication and enter the username and password if required by the relay.
    Typemill keeps the password in its own secrets file. The plugin verifies the
-   server certificate and never falls back to plaintext or PHP `mail()`.
+   server certificate using OpenSSL and Typemill's bundled PHPMailer. It never
+   falls back to plaintext or PHP `mail()`.
 3. As an administrator, open **System → Contact inbox → Destinations**. Add an
-   alias and a single mailbox for each contact point. Use **Send test** and check
-   the actual mailbox, including spam. For example:
+   alias for each contact point. The default is **Inbox only**. To get both,
+   select **Also send email notifications**, enter a private recipient and save.
+   Use **Send test** and check the actual mailbox, including spam. For example:
 
    | Alias | Private recipient |
    | --- | --- |
    | `membership` | `members@example.org` |
-   | `press` | `newsroom@example.org` |
+   | `press` | Leave blank for inbox only |
 
 4. Put the generated shortcode on its own line on the appropriate page:
 
@@ -35,9 +38,33 @@ and an administrator can still read and answer the message.
    lowercase letter and may contain lowercase letters, digits, `_` and `-`
    (40 characters maximum). Never put a mailbox address in the shortcode.
 5. Submit a message as a signed-out visitor. Match the reference in the browser,
-   administrator inbox and email subject. Check that replying goes to the visitor.
+   online inbox and, if enabled, email subject. Check that replying goes to the visitor.
    The visitor's address is unverified and is used only for Reply-To and message
    content, never as the sender or a notification destination.
+
+## Check and share the inbox
+
+Sign in and open **System → Contact inbox** (or **Account → Contact inbox**
+for roles without System access). **Needs attention** shows all open submissions.
+Opening a message, replying by email and SMTP acceptance never clear this list.
+Use **Mark handled** when someone has dealt with the request. This status is
+shared with the team. **All → Reopen** puts it back. The menu shows the open
+count for your role. Use **Refresh** to check for new messages.
+
+Administrators always have full access. Under **Destinations → Edit → Inbox
+access**, choose **No access** (default), **Read only** or **Read and mark
+handled** for each additional role. Grants include all users with exactly that
+role, across projects, and existing messages for that destination. Other roles
+do not inherit access. Readers see the visitor's contact information, message
+and answers, but not recipient addresses, delivery details or settings. Only
+administrators can configure access, test or retry deliveries, or delete messages.
+Removing a destination cancels its pending notifications and makes its history
+administrator-only, even if the alias is reused.
+
+Existing email destinations keep sending after upgrade. Previous submissions
+start open. Turning email off cancels queued notifications for the destination
+without deleting the messages. An email already in transit cannot be recalled.
+Turning it back on applies to new submissions only.
 
 ## Customize a form
 
@@ -62,7 +89,8 @@ Rate limits and the honeypot remain active in all modes.
 
 ## Reliable retries
 
-The first attempt runs at the end of the submission request. After a failure,
+Inbox-only forms do not queue notifications and need no SMTP service or worker.
+For forms with email enabled, the first attempt runs at the end of the submission request. After a failure,
 retries are due after 1, 5, 15 and 60 minutes, then every 6 hours. A public page
 view can pick up one due message. For reliable retries even on quiet sites, **run
 the CLI worker every minute** as the same OS user as web PHP. For example, in
@@ -74,9 +102,9 @@ that user's crontab:
 
 The worker handles up to 20 due messages, runs retention cleanup and exits nonzero
 on configuration, storage or delivery failures. Monitor its exit status. A pending
-count also appears in System navigation. Use **Pending only** to review failed
-notifications and **Retry now** after correcting SMTP settings. Changing or
-removing a destination pauses automatic sending of messages addressed to the
+count also appears in System navigation. Use **Pending email** to review failed
+notifications and **Retry now** after correcting SMTP settings. Changing the
+recipient pauses automatic sending of messages addressed to the
 previous mailbox. Retrying to a changed address asks for confirmation.
 
 **Accepted by SMTP** means the relay accepted responsibility for the email.
@@ -105,12 +133,13 @@ trigger a warning. Use **Check connection now** after correcting SMTP settings.
 For a separate cron watchdog, `php plugins/contactinbox/worker.php --check`
 prints a JSON summary without personal data, sending mail or refreshing the
 heartbeat. It exits nonzero on warnings, missing configuration or checks, or a
-missing/stale scheduled worker. On visit-only hosts use the inbox status instead.
+missing/stale scheduled worker when mail is enabled. Inbox-only installations
+skip SMTP checks. On visit-only hosts use the inbox status instead.
 
 ## Privacy and storage
 
-- Only administrators have the inbox permission by default. All destinations
-  share that inbox. Public HTML and receipts contain no recipient addresses.
+- Only administrators have inbox access by default.
+  Public HTML and receipts contain no recipient addresses.
   Messages are plain text. No automatic reply is sent to the visitor.
 - The database is `data/contactinbox/.inbox.sqlite`. XChaCha20-Poly1305 encrypts
   personal data, message content and recipient addresses, binding each record to
@@ -127,10 +156,12 @@ missing/stale scheduled worker. On visit-only hosts use the inbox status instead
   alongside a database restore. A missing or wrong key blocks writes and reads;
   lost keys cannot be recovered. Encryption protects a database copy, not a
   compromised PHP host, mailboxes or older unencrypted backups.
-- Cleanup on page visits, new submissions and worker runs removes messages 30 days after
-  SMTP acceptance. Pending messages remain until accepted or explicitly deleted.
-  Deleting a message also cancels its pending notification. Include these
-  details in the site's privacy notice.
+- Open messages stay until handled or explicitly deleted, even after SMTP
+  acceptance. Cleanup on page visits, submissions and worker runs removes
+  handled messages 30 days after handling or SMTP acceptance, whichever came
+  later. Pending notifications prevent automatic deletion. Marking a message
+  handled does not cancel retries. Deleting a message cancels its pending
+  notification. Include retention and team access in the site's privacy notice.
 - Forms use a session cookie and a two-hour signed token bound to the destination.
   Exclude form pages from shared HTML caches. The form works without JavaScript;
   with JavaScript it also preserves typed text on errors and connection loss.

@@ -1,7 +1,7 @@
 const app = Vue.createApp({
     template: contactTemplate,
     data: () => ({
-        state: null, pending: false, error: '', notice: '', busy: false, now: 0,
+        state: null, filter: 'all', error: '', notice: '', busy: false, now: 0,
         draft: null, labels: { name: 'Name', email: 'Email', subject: 'Subject', message: 'Message', button: 'Submit button' },
     }),
     mounted() { this.load(); },
@@ -15,7 +15,7 @@ const app = Vue.createApp({
             if (health.stale) return this.t('SMTP check overdue');
             return this.t(health.connected ? 'SMTP connected' : 'SMTP connection failed');
         },
-        changed(row) { return this.state.destinations[row.target]?.recipient !== row.recipient; },
+        changed(row) { return row.detached || this.state.destinations[row.target]?.recipient !== row.recipient; },
         delivery(row) {
             if (row.accepted) return this.t('Accepted by SMTP');
             if (row.locked_until > this.now) return this.t('Sending…');
@@ -24,14 +24,24 @@ const app = Vue.createApp({
             if (row.error?.startsWith('smtp')) return this.t('Pending') + ' · ' + row.error.toUpperCase();
             return this.t('Pending');
         },
-        edit(target = '', recipient = '', original = null) {
-            this.draft = { target, recipient, previous: recipient, original,
-                form: structuredClone(Vue.toRaw(original || this.state.defaults)) };
-            if (target) this.$refs.address.focus();
+        accessLabel(access) {
+            const roles = Object.keys(access).filter(role => access[role]).map(role => this.t(role));
+            return roles.length ? this.t('Administrators') + ' + ' + roles.join(', ') : this.t('Administrators only');
         },
-        remove(target, previous, original) {
-            if (confirm(this.t('Remove this destination? Its forms will stop accepting messages.') + '\n' + target)) {
-                this.act({ action: 'remove', target, previous, original });
+        edit(target = '', original = null) {
+            this.draft = { target, original, notify: !!original?.recipient, recipient: original?.recipient || '',
+                access: Object.fromEntries(this.state.roles.map(role => [role, original?.access[role] || ''])),
+                form: structuredClone(Vue.toRaw(original?.form || this.state.defaults)) };
+            if (target) this.$nextTick(() => this.$refs.notify.focus());
+        },
+        save() {
+            const { target, original, notify, recipient, form, access } = this.draft;
+            this.act({ action: 'save', target, original, recipient: notify ? recipient : '', form,
+                access: Object.fromEntries(Object.entries(access).filter(([, value]) => value)) });
+        },
+        remove(target, original) {
+            if (confirm(this.t('Remove this destination? Its forms will stop accepting messages. Pending emails will be canceled. Only administrators will retain access to its messages.') + '\n' + target)) {
+                this.act({ action: 'remove', target, original });
             }
         },
         discard(row) {
@@ -44,31 +54,49 @@ const app = Vue.createApp({
             if (this.changed(row) && !confirm(this.t('Send this message to the new recipient?') + '\n' + recipient)) return;
             this.act({ action: 'retry', id: row.id, recipient });
         },
-        async load(page = this.state?.page || 1, pending = this.pending, action = null) {
+        mark(row) {
+            this.act({ action: 'mark', id: row.id, handled: !row.handled });
+        },
+        async load(page = this.state?.page || 1, filter = this.filter, action = null) {
+            if (this.busy) return;
             this.busy = true;
             this.error = this.notice = '';
             try {
                 if (action) {
-                    const { data } = await tmaxios.post('/api/v1/contactinbox/action', action, { timeout: 30000 });
+                    const endpoint = action.action === 'mark' ? 'mark' : 'action';
+                    const { data } = await tmaxios.post('/api/v1/contactinbox/' + endpoint, action, { timeout: 30000 });
                     if (data.error === 'conflict') this.error = this.t('Check the alias and email address. The entry may have changed.');
                     else if (data.error === 'form') this.error = this.t('Check the form settings. Privacy links must start with / or https://');
                     else if (data.error === 'retry') this.error = this.t('Notification still pending or already processed. Check the message status.');
                     else if (data.error) this.error = this.t('Test failed. Check SMTP settings.') + ' (' + data.error + ')';
                     else if (action.action === 'test') this.notice = this.t('Accepted by SMTP. Check the destination mailbox for the test.');
-                    else if (['remove', 'save'].includes(action.action)) this.edit();
+                    else if (action.action === 'mark') this.notice = this.t(action.handled ? 'Message marked handled.' : 'Message reopened.');
+                    else if (['remove', 'save'].includes(action.action)) {
+                        this.edit();
+                        this.notice = this.t(action.action === 'save' ? 'Destination saved.' : 'Destination removed.');
+                    }
                 }
                 this.state = (await tmaxios.get('/api/v1/contactinbox/state', {
-                    params: { page, pending: Number(pending) }, timeout: 15000,
+                    params: { page, pending: Number(filter === 'pending'), attention: Number(filter === 'attention') }, timeout: 15000,
                 })).data;
-                if (!this.draft) this.edit();
-                this.pending = pending;
+                if (!this.state.admin) this.draft = null;
+                else if (!this.draft) this.edit();
+                if (filter === 'pending' && !this.state.admin) filter = 'all';
+                this.filter = filter;
                 this.now = Math.floor(Date.now() / 1000);
+                const menu = Vue.reactive(data.systemnavi).Contactinbox;
+                if (menu) menu.title = this.state.menuTitle;
             } catch (error) {
+                if ([401, 403].includes(error.response?.status)) {
+                    this.state = this.draft = null;
+                    this.error = this.t('Access denied or session expired. Reload the page.');
+                    return;
+                }
                 this.error = error.response?.data?.error === 'storage'
                     ? this.t('Inbox unavailable. Check the encryption key, sodium, PDO SQLite and storage permissions.')
                     : this.t('Could not confirm the result. Refresh to check the inbox.');
             } finally { this.busy = false; }
         },
-        act(action) { return this.load(this.state.page, this.pending, action); },
+        act(action) { return this.load(this.state.page, this.filter, action); },
     },
 });
