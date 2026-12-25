@@ -5,7 +5,7 @@
   "scripts": { "build": "node build.mjs" },
   "devDependencies": {
     "gemoji": "8.1.0",
-    "katex": "0.19.1",
+    "katex": "0.19.2",
     "mermaid": "12.4.1"
   }
 }
