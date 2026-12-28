@@ -126,15 +126,20 @@ served entirely from a CDN cache do not run PHP. **Retry now** works independent
 The worker or public visits check SMTP over TLS, including the configured login,
 hourly and after 15 minutes on failure. Probes send no mail. In **Contact inbox →
 Delivery health**, check the last connection, last acceptance, oldest pending
-message and whether a worker checked in within 15 minutes. A connection failure,
-a check older than two hours, failed notifications or a queue delayed by 15 minutes
-trigger a warning. Use **Check connection now** after correcting SMTP settings.
+message and whether a worker checked in within 15 minutes. One failed connection
+check schedules a quiet retry; two consecutive failures trigger a warning. A
+successful check resets the failure count. A check older than two hours, failed
+notifications or a queue delayed by 15 minutes also trigger a warning. Use
+**Check connection now** after correcting SMTP settings.
 
 For a separate cron watchdog, `php plugins/contactinbox/worker.php --check`
 prints a JSON summary without personal data, sending mail or refreshing the
-heartbeat. It exits nonzero on warnings, missing configuration or checks, or a
-missing/stale scheduled worker when mail is enabled. Inbox-only installations
-skip SMTP checks. On visit-only hosts use the inbox status instead.
+heartbeat. It uses the same threshold as the inbox: one failed probe with a retry
+pending exits zero; a second consecutive failure exits nonzero. Other warnings,
+missing configuration or checks, and a missing/stale scheduled worker also exit
+nonzero when mail is enabled. The JSON includes `connected`, `failures` and
+`retrying` for custom monitors. Inbox-only installations skip SMTP checks. On
+visit-only hosts use the inbox status instead.
 
 ## Privacy and storage
 

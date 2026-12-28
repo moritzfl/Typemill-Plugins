@@ -31,6 +31,13 @@ for (const path of [inbox, keyFile, fixture, meta, user, staffFile, ca]) assert(
 const temp = mkdtempSync('/var/www/tests/contact-fixture-')
 const php = (code, input) => execFileSync('php', ['-r', `require '${root}/system/vendor/autoload.php'; ${code}`], { input })
 const sql = query => php(`(new PDO('sqlite:${inbox}/.inbox.sqlite'))->exec(stream_get_contents(STDIN));`, query)
+const checkWorker = () => {
+    try {
+        return { status: 0, report: JSON.parse(execFileSync('php', [join(root, 'plugins/contactinbox/worker.php'), '--check'])) }
+    } catch (error) {
+        return { status: error.status, report: JSON.parse(error.stdout) }
+    }
+}
 const clear = () => {
     for (const name of readdirSync(join(root, 'data/navigation'))) rmSync(join(root, 'data/navigation', name), { recursive: true, force: true })
 }
@@ -138,7 +145,12 @@ try {
     assert.equal(messages.length, 0, 'Untrusted certificate accepted')
     await admin.click('.ci-health summary')
     await click('.ci-health button')
+    assert.match(await admin.$eval('.ci-health summary', el => el.innerText), /SMTP check retrying/)
+    assert.equal(await admin.$eval('.ci-health', el => el.classList.contains('ci-warning')), false)
+    await admin.$eval('.ci-health', node => { node.open = true })
+    await click('.ci-health button')
     assert.match(await admin.$eval('.ci-health summary', el => el.innerText), /SMTP connection failed/)
+    assert.equal(await admin.$eval('.ci-health', el => el.classList.contains('ci-warning')), true)
     assert.equal(authenticated, 0)
     copyFileSync(temp + '/cert', ca)
     execFileSync('update-ca-certificates', [], { stdio: 'pipe' })
@@ -214,11 +226,29 @@ try {
     sql('UPDATE messages SET due = 0')
     const worker = await promisify(execFile)('php', [join(root, 'plugins/contactinbox/worker.php')])
     assert.equal(worker.stdout + worker.stderr, '')
-    const report = JSON.parse(execFileSync('php', [join(root, 'plugins/contactinbox/worker.php'), '--check']))
-    assert.equal(report.scheduled, true)
-    assert.equal(report.warning, false)
-    assert.equal(report.pending, 0)
-    assert.equal(report.connected, 1)
+    const healthy = checkWorker()
+    assert.equal(healthy.status, 0)
+    assert.equal(healthy.report.scheduled, true)
+    assert.equal(healthy.report.warning, false)
+    assert.equal(healthy.report.pending, 0)
+    assert.equal(healthy.report.connected, 1)
+    sql(`UPDATE meta SET connected = 0, probe_failures = 1, checked = ${Math.floor(Date.now() / 1000)}`)
+    const retrying = checkWorker()
+    assert.equal(retrying.status, 0)
+    assert.equal(retrying.report.connected, 0)
+    assert.equal(retrying.report.failures, 1)
+    assert.equal(retrying.report.retrying, true)
+    assert.equal(retrying.report.warning, false)
+    sql(`UPDATE meta SET connected = 0, probe_failures = 2, checked = ${Math.floor(Date.now() / 1000)}`)
+    const failed = checkWorker()
+    assert.equal(failed.status, 1)
+    assert.equal(failed.report.connected, 0)
+    assert.equal(failed.report.failures, 2)
+    assert.equal(failed.report.retrying, false)
+    assert.equal(failed.report.warning, true)
+    sql('UPDATE meta SET next_probe = 0')
+    await promisify(execFile)('php', [join(root, 'plugins/contactinbox/worker.php')])
+    assert.equal(checkWorker().status, 0)
     await open()
     assert.match(await admin.$eval('.ci-row', node => node.textContent), /Accepted by SMTP/)
     assert.match(await admin.$eval('.ci-attention', node => node.innerText), /Needs attention \(1\)/)

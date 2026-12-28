@@ -3,6 +3,7 @@
 namespace Tests\Unit;
 
 use PDO;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Plugins\contactinbox\Models\Challenge;
 use Plugins\contactinbox\Models\Form;
@@ -248,8 +249,12 @@ final class ContactInboxTest extends TestCase
         $this->inbox->monitor(function () use (&$calls) { $calls[] = 'early'; return true; });
         self::assertSame(['first'], $calls);
         self::assertFalse($this->inbox->probeDue());
-        self::assertSame(0, $this->inbox->health()['connected']);
+        $health = $this->inbox->health();
+        self::assertSame(0, $health['connected']);
+        self::assertSame(1, $health['failures']);
+        self::assertTrue($health['retrying']);
         $this->inbox->monitor(static fn () => true, true);
+        self::assertSame(0, $this->inbox->health()['failures']);
         self::assertTrue($this->inbox->health()['warning'], 'A connection alone cannot clear an old queue');
         $this->inbox->deliver('backlog', static fn () => null);
         self::assertFalse($this->inbox->health()['warning']);
@@ -257,6 +262,74 @@ final class ContactInboxTest extends TestCase
         self::assertTrue($this->inbox->probeDue());
         self::assertTrue($this->inbox->health()['stale']);
         self::assertFalse($this->inbox->health()['scheduled']);
+    }
+
+    #[DataProvider('smtpUpgradeStates')]
+    public function testSmtpUpgradePreservesSingleFailureRetryGrace(?int $connected, int $failures, bool $retrying): void
+    {
+        unset($this->inbox);
+        $db = new PDO('sqlite:' . $this->dir . '/.inbox.sqlite');
+        $db->exec('ALTER TABLE meta RENAME TO meta_v5;
+            CREATE TABLE meta (
+                id INTEGER PRIMARY KEY, salt TEXT NOT NULL, worker INTEGER, key_check TEXT,
+                checked INTEGER, connected INTEGER, probe_until INTEGER NOT NULL DEFAULT 0,
+                next_probe INTEGER NOT NULL DEFAULT 0, cleaned INTEGER NOT NULL DEFAULT 0
+            );
+            INSERT INTO meta (id, salt, worker, key_check, checked, connected, probe_until, next_probe, cleaned)
+                SELECT id, salt, worker, key_check, checked, connected, probe_until, next_probe, cleaned FROM meta_v5;
+            DROP TABLE meta_v5;
+            PRAGMA user_version = 4');
+        $statement = $db->prepare('UPDATE meta SET connected = ?, checked = ?');
+        $statement->execute([$connected, time()]);
+
+        $this->inbox = $this->open();
+        self::assertSame(5, (int) $db->query('PRAGMA user_version')->fetchColumn());
+        $health = $this->inbox->health();
+        self::assertSame($connected, $health['connected']);
+        self::assertSame($failures, $health['failures']);
+        self::assertSame($retrying, $health['retrying']);
+        self::assertFalse($health['warning']);
+
+        if ($connected === 0) {
+            $this->inbox->monitor(static fn () => false, true);
+            self::assertSame(2, $this->inbox->health()['failures']);
+            self::assertTrue($this->inbox->health()['warning']);
+        }
+    }
+
+    public static function smtpUpgradeStates(): array
+    {
+        return [
+            'failed' => [0, 1, true],
+            'connected' => [1, 0, false],
+            'not checked' => [null, 0, false],
+        ];
+    }
+
+    public function testSmtpWarningRequiresConsecutiveFailuresAndSuccessfulProbeResetsThem(): void
+    {
+        $this->inbox->monitor(static fn () => false, true);
+        $health = $this->inbox->health();
+        self::assertSame(1, $health['failures']);
+        self::assertTrue($health['retrying']);
+        self::assertFalse($health['warning']);
+
+        $this->inbox->monitor(static fn () => false, true);
+        $health = $this->inbox->health();
+        self::assertSame(2, $health['failures']);
+        self::assertFalse($health['retrying']);
+        self::assertTrue($health['warning']);
+
+        $this->inbox->monitor(static fn () => true, true);
+        $health = $this->inbox->health();
+        self::assertSame(1, $health['connected']);
+        self::assertSame(0, $health['failures']);
+        self::assertFalse($health['retrying']);
+        self::assertFalse($health['warning']);
+
+        $this->inbox->monitor(static fn () => false, true);
+        self::assertTrue($this->inbox->health()['retrying']);
+        self::assertFalse($this->inbox->health()['warning']);
     }
 
     public function testKeyLossAndReplacementFailClosedWithoutOverwritingStoredData(): void

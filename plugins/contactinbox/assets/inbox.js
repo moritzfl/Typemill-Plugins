@@ -13,6 +13,7 @@ const app = Vue.createApp({
             if (!this.state.smtp) return this.t('Check SMTP settings');
             if (!health.checked) return this.t('SMTP not checked yet');
             if (health.stale) return this.t('SMTP check overdue');
+            if (health.retrying) return this.t('SMTP check retrying');
             return this.t(health.connected ? 'SMTP connected' : 'SMTP connection failed');
         },
         changed(row) { return row.detached || this.state.destinations[row.target]?.recipient !== row.recipient; },

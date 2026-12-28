@@ -64,6 +64,14 @@ final class Inbox
                     PRAGMA user_version = 4');
             });
         }
+        if ($this->query('PRAGMA user_version')->fetchColumn() < 5) {
+            $this->transaction(function () {
+                if ($this->query('PRAGMA user_version')->fetchColumn() >= 5) { return; }
+                $this->db->exec('ALTER TABLE meta ADD COLUMN probe_failures INTEGER NOT NULL DEFAULT 0;
+                    UPDATE meta SET probe_failures = 1 WHERE connected = 0;
+                    PRAGMA user_version = 5');
+            });
+        }
     }
 
     private function initialize(int $version): void
@@ -261,26 +269,31 @@ final class Inbox
         } catch (Throwable $e) {
             $connected = false;
         }
-        $this->query('UPDATE meta SET checked = ?, connected = ?, next_probe = ?, probe_until = 0 WHERE probe_until = ?', [
-            time(), (int) $connected, time() + ($connected ? 3600 : 900), $now + 300,
+        $checked = time();
+        $this->query('UPDATE meta SET checked = ?, connected = ?,
+            probe_failures = CASE WHEN ? THEN 0 ELSE probe_failures + 1 END,
+            next_probe = ?, probe_until = 0 WHERE probe_until = ?', [
+            $checked, (int) $connected, (int) $connected, $checked + ($connected ? 3600 : 900), $now + 300,
         ]);
         if (!$connected) { error_log('Contact Inbox: SMTP connection check failed.'); }
     }
 
     public function health(): array
     {
-        $row = $this->query('SELECT worker, checked, connected,
+        $row = $this->query('SELECT worker, checked, connected, probe_failures AS failures,
             (SELECT MAX(accepted) FROM messages) AS lastAccepted,
             (SELECT MIN(created) FROM messages WHERE notify = 1 AND accepted IS NULL) AS oldest,
             (SELECT COUNT(*) FROM messages WHERE notify = 1 AND accepted IS NULL AND error IS NOT NULL) AS failed
             FROM meta')->fetch();
         $now = time();
         $row['enabled'] = $this->usesMail();
-        if (!$row['enabled']) { $row['checked'] = $row['connected'] = null; }
+        if (!$row['enabled']) { $row['checked'] = $row['connected'] = null; $row['failures'] = 0; }
         $row['overdue'] = $row['oldest'] !== null && $row['oldest'] <= $now - 900;
         $row['stale'] = $row['checked'] !== null && $row['checked'] <= $now - 7200;
         $row['scheduled'] = $row['worker'] > $now - 900;
-        $row['warning'] = $row['overdue'] || $row['stale'] || $row['connected'] === 0 || $row['failed'] > 0;
+        $row['retrying'] = $row['connected'] === 0 && $row['failures'] < 2;
+        $row['warning'] = $row['overdue'] || $row['stale']
+            || ($row['connected'] === 0 && !$row['retrying']) || $row['failed'] > 0;
         return $row;
     }
 

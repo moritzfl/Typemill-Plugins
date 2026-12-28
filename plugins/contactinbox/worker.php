@@ -31,7 +31,8 @@ try {
         $health['attention'] = $inbox->attention('administrator');
         echo json_encode($health, JSON_THROW_ON_ERROR) . "\n";
         if (!$smtp) { exit($health['pending'] ? 1 : 0); }
-        exit($health['configured'] && $health['scheduled'] && $health['connected'] && !$health['warning'] ? 0 : 1);
+        $connected = $health['connected'] || $health['retrying'];
+        exit($health['configured'] && $health['scheduled'] && $connected && !$health['warning'] ? 0 : 1);
     }
     $inbox->tick();
     if (!$smtp) { exit($inbox->pending() ? 1 : 0); }
