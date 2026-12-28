@@ -6,6 +6,6 @@
   "devDependencies": {
     "gemoji": "8.1.0",
     "katex": "0.19.1",
-    "mermaid": "12.4.1"
+    "mermaid": "13.0.0"
   }
 }
