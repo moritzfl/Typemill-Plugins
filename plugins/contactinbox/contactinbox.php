@@ -9,6 +9,7 @@ use Plugins\contactinbox\Models\Smtp;
 use Plugins\contactinbox\Models\Submission;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
+use Typemill\Models\Settings;
 use Typemill\Models\User;
 use Typemill\Plugin;
 use Typemill\Static\Session;
@@ -220,7 +221,10 @@ class contactinbox extends Plugin
     // The local commit is complete before any attempt to open a mail socket.
     private function schedule(?string $id = null): void
     {
-        register_shutdown_function(function () use ($id) {
+        // Typemill anchors its storage to getcwd(), which can change at shutdown.
+        // Capture the path now; read secrets only when there is SMTP work.
+        $secrets = new Settings();
+        register_shutdown_function(function () use ($id, $secrets) {
             try {
                 $inbox = new Inbox(self::directory());
                 if (!$id) {
@@ -231,7 +235,7 @@ class contactinbox extends Plugin
                 ignore_user_abort(true);
                 if (session_status() === PHP_SESSION_ACTIVE) { session_write_close(); }
                 if (function_exists('fastcgi_finish_request')) { fastcgi_finish_request(); }
-                $smtp = new Smtp($this->getSettings());
+                $smtp = new Smtp($this->getSettings(), $secrets);
                 if ($id) { $inbox->deliver($id, [$smtp, 'send']); }
                 else { $inbox->monitor([$smtp, 'probe']); }
             } catch (\Throwable $e) {
@@ -268,6 +272,7 @@ class contactinbox extends Plugin
             if ($page['admin']) {
                 $page['roles'] = $this->roles();
                 $page['smtp'] = $page['health']['enabled'] && (new Smtp($this->getSettings()))->configured();
+                $page['probeDue'] = $page['smtp'] && !$page['health']['scheduled'] && $inbox->probeDue();
             }
             $page['menuTitle'] = $this->menuTitle($page['attention'], $page['pending'] ?? 0, $page['health']['warning'] ?? false);
             return $this->json($response, $page);
@@ -315,13 +320,14 @@ class contactinbox extends Plugin
         try {
             $inbox = new Inbox(self::directory());
             if ($action === 'probe' && $inbox->usesMail()) {
-                $inbox->monitor([new Smtp($this->getSettings()), 'probe'], true);
+                $inbox->monitor([new Smtp($this->getSettings()), 'probe'], empty($params['ifDue']));
                 return $this->json($response, ['error' => null]);
             }
             if ($action === 'test' && $recipient !== '' && $recipient === $inbox->recipient($target)) {
                 $error = (new Smtp($this->getSettings()))->send(['target' => $target,
                     'recipient' => $recipient, 'id' => bin2hex(random_bytes(12)),
                     'name' => 'Contact Inbox', 'message' => 'SMTP test: ' . $target]);
+                if ($error === null) { $inbox->recordAcceptance(); }
                 return $this->json($response, ['error' => $error]);
             }
             $ok = match ($action) {

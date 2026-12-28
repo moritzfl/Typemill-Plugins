@@ -115,11 +115,15 @@ original reference without queuing a second message.
 
 ### Hosting without cron
 
-The fallback is automatic. Each public page request reaching Typemill can retry
-one due notification, run periodic cleanup and, when there is no due message,
-check SMTP. A quiet site waits for the next visit. An external uptime monitor can
-request an uncached public page every minute to provide regular traffic. Pages
-served entirely from a CDN cache do not run PHP. **Retry now** works independently.
+Each public page request reaching Typemill can retry one due notification, run
+periodic cleanup and, when there is no due message, check SMTP. Pages served
+entirely from a CDN cache do not run PHP. Without visits, automatic delivery
+retries wait. **Retry now** works independently.
+
+Opening or refreshing the inbox as an administrator runs a due connection check
+in the background when no scheduled worker is active. This sends no mail. After
+two quiet hours, **SMTP check due** is informational. A quiet site alone does
+not trigger a warning.
 
 ### Delivery health
 
@@ -128,9 +132,11 @@ hourly and after 15 minutes on failure. Probes send no mail. In **Contact inbox 
 Delivery health**, check the last connection, last acceptance, oldest pending
 message and whether a worker checked in within 15 minutes. One failed connection
 check schedules a quiet retry; two consecutive failures trigger a warning. A
-successful check resets the failure count. A check older than two hours, failed
-notifications or a queue delayed by 15 minutes also trigger a warning. Use
-**Check connection now** after correcting SMTP settings.
+successful check or SMTP acceptance of a notification or test resets the failure
+count and starts the next hourly interval. Failed notifications and queues delayed
+by 15 minutes still trigger warnings. With an active scheduled worker, checks
+older than two hours also trigger a warning. Use **Check connection now** after
+correcting SMTP settings.
 
 For a separate cron watchdog, `php plugins/contactinbox/worker.php --check`
 prints a JSON summary without personal data, sending mail or refreshing the

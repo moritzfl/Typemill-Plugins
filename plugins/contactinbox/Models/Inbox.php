@@ -256,6 +256,19 @@ final class Inbox
             [time(), time()])->fetchColumn() && $this->usesMail();
     }
 
+    public function recordAcceptance(): void
+    {
+        // A send also verified TLS and login. Discard any older probe still in flight.
+        $now = time();
+        try {
+            $this->query('UPDATE meta SET checked = ?, connected = 1, probe_failures = 0,
+                next_probe = ?, probe_until = 0', [$now, $now + 3600]);
+        } catch (\PDOException $e) {
+            // Do not report a successful delivery as failed or ask the admin to resend.
+            error_log('Contact Inbox: could not update SMTP health after acceptance.');
+        }
+    }
+
     public function monitor(callable $probe, bool $force = false): void
     {
         // Claim the check atomically. Slow or interrupted SMTP must not cause
@@ -270,12 +283,12 @@ final class Inbox
             $connected = false;
         }
         $checked = time();
-        $this->query('UPDATE meta SET checked = ?, connected = ?,
+        $result = $this->query('UPDATE meta SET checked = ?, connected = ?,
             probe_failures = CASE WHEN ? THEN 0 ELSE probe_failures + 1 END,
             next_probe = ?, probe_until = 0 WHERE probe_until = ?', [
             $checked, (int) $connected, (int) $connected, $checked + ($connected ? 3600 : 900), $now + 300,
         ]);
-        if (!$connected) { error_log('Contact Inbox: SMTP connection check failed.'); }
+        if (!$connected && $result->rowCount()) { error_log('Contact Inbox: SMTP connection check failed.'); }
     }
 
     public function health(): array
@@ -292,7 +305,8 @@ final class Inbox
         $row['stale'] = $row['checked'] !== null && $row['checked'] <= $now - 7200;
         $row['scheduled'] = $row['worker'] > $now - 900;
         $row['retrying'] = $row['connected'] === 0 && $row['failures'] < 2;
-        $row['warning'] = $row['overdue'] || $row['stale']
+        // Without a scheduled worker there may simply have been no page visits.
+        $row['warning'] = $row['overdue'] || ($row['stale'] && $row['scheduled'])
             || ($row['connected'] === 0 && !$row['retrying']) || $row['failed'] > 0;
         return $row;
     }
@@ -441,7 +455,8 @@ final class Inbox
         $delay = [60, 300, 900, 3600, 21600][min($row['attempts'] - 1, 4)];
         $this->query('UPDATE messages SET accepted = ?, error = ?, due = ?, locked_until = 0 WHERE id = ? AND attempts = ?',
             [$error === null ? time() : null, $error, time() + $delay, $id, $row['attempts']]);
-        if ($error !== null) { error_log('Contact Inbox: notification pending for ' . $id . ' (' . $error . ')'); }
+        if ($error === null) { $this->recordAcceptance(); }
+        else { error_log('Contact Inbox: notification pending for ' . $id . ' (' . $error . ')'); }
         return $error === null;
     }
 }

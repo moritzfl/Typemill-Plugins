@@ -154,9 +154,10 @@ try {
     assert.equal(authenticated, 0)
     copyFileSync(temp + '/cert', ca)
     execFileSync('update-ca-certificates', [], { stdio: 'pipe' })
-    sql('UPDATE meta SET next_probe = 0')
     await click('.ci-target button')
     assert.match(await admin.$eval('.ci [role=status]', node => node.textContent), /Accepted by SMTP/)
+    assert.match(await admin.$eval('.ci-health summary', el => el.innerText), /SMTP connected/)
+    assert.equal(await admin.$('.ci-health.ci-warning'), null)
     assert.equal(messages.length, 1)
     console.log('ok: private destinations, TLS trust and authenticated test notification')
 
@@ -171,12 +172,37 @@ try {
         assert(await visitor.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
     }
     await visit()
+    assert.equal(authenticated, 1, 'A successful send already verified SMTP')
+    sql('UPDATE meta SET next_probe = 0')
     await visit()
     assert.equal(authenticated, 2, 'Expected exactly one test send and one automatic SMTP check')
     assert.equal(messages.length, 1)
     await open()
     assert.match(await admin.$eval('.ci-health', el => el.textContent), /SMTP connected/)
     assert.match(await admin.$eval('.ci-health', el => el.textContent), /Page visits run retries/)
+    sql('UPDATE meta SET checked = 1, next_probe = 0')
+    assert.equal(checkWorker().report.warning, false, 'A quiet day alone should never warn without cron')
+    assert.equal(checkWorker().status, 1, 'The cron watchdog still requires a heartbeat')
+    await open()
+    await admin.waitForFunction(() => document.querySelector('.ci-health summary').innerText.includes('SMTP connected'))
+    assert.equal(authenticated, 3, 'Opening the admin inbox should catch up without cron')
+    assert.equal(await admin.$('.ci-health.ci-warning'), null)
+    assert.doesNotMatch(await admin.$eval('#systemNavigation', node => node.textContent), /\(!\)/)
+    await click('.ci header button')
+    assert.equal(authenticated, 3, 'Refresh ignored the next probe deadline')
+    // Some web servers change the working directory before running shutdown callbacks.
+    sql('UPDATE meta SET next_probe = 0')
+    await promisify(execFile)('php', ['-r', String.raw`
+        error_reporting(E_ALL & ~E_DEPRECATED);
+        require 'system/vendor/autoload.php';
+        $container = new DI\Container();
+        $container->set('urlinfo', ['route' => '/']);
+        $container->set('settings', (new Typemill\Models\Settings())->getUserSettings());
+        (new Plugins\contactinbox\contactinbox($container))->onPageReady(null);
+        if (!chdir($argv[1])) { exit(1); }
+    `, temp], { cwd: root })
+    assert.equal(authenticated, 4, 'The shutdown check lost access to the configured login')
+    assert.equal(messages.length, 1)
     console.log('ok: no-cron health monitoring, TLS failure and recovery without sending extra mail')
     assert.equal((await fetch(base + '/api/v1/contactinbox/state')).status, 401)
     const database = await fetch(base + '/data/contactinbox/.inbox.sqlite')

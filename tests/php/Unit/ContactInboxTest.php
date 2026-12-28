@@ -233,6 +233,7 @@ final class ContactInboxTest extends TestCase
         $db = new PDO('sqlite:' . $this->dir . '/.inbox.sqlite');
         $db->exec("UPDATE messages SET created = 1;
             UPDATE messages SET accepted = 2, handled = 3 WHERE id = 'old';
+            UPDATE meta SET checked = 2, next_probe = 0;
             UPDATE receipts SET created = 1");
         $this->inbox->tick(false);
         self::assertSame(0, $db->query('SELECT COUNT(*) FROM receipts')->fetchColumn());
@@ -262,6 +263,33 @@ final class ContactInboxTest extends TestCase
         self::assertTrue($this->inbox->probeDue());
         self::assertTrue($this->inbox->health()['stale']);
         self::assertFalse($this->inbox->health()['scheduled']);
+        self::assertFalse($this->inbox->health()['warning']);
+        $this->inbox->tick();
+        self::assertTrue($this->inbox->health()['warning'], 'A running worker should keep checks current');
+    }
+
+    public function testQuietSiteKeepsRealFailuresVisibleAndAConfirmedSendClearsOnlySmtp(): void
+    {
+        $db = new PDO('sqlite:' . $this->dir . '/.inbox.sqlite');
+        $this->inbox->monitor(static fn () => false);
+        $db->exec('UPDATE meta SET checked = 1, next_probe = 0');
+        self::assertFalse($this->inbox->health()['warning']);
+        $this->inbox->monitor(static fn () => false);
+        $db->exec('UPDATE meta SET checked = 1, next_probe = 0');
+        self::assertTrue($this->inbox->health()['warning']);
+        $this->receive('pending');
+        $this->inbox->deliver('pending', static fn () => 'smtp');
+        $this->receive('new');
+        $this->inbox->monitor(function () {
+            $this->open()->deliver('new', static fn () => null);
+            return false;
+        });
+        $health = $this->inbox->health();
+        self::assertSame(1, $health['connected']);
+        self::assertSame(0, $health['failures']);
+        self::assertSame(1, $health['failed']);
+        self::assertTrue($health['warning']);
+        self::assertFalse($this->inbox->probeDue());
     }
 
     #[DataProvider('smtpUpgradeStates')]

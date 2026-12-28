@@ -1,10 +1,10 @@
 const app = Vue.createApp({
     template: contactTemplate,
     data: () => ({
-        state: null, filter: 'all', error: '', notice: '', busy: false, now: 0,
+        state: null, filter: 'all', error: '', notice: '', busy: false, checking: false, now: 0,
         draft: null, labels: { name: 'Name', email: 'Email', subject: 'Subject', message: 'Message', button: 'Submit button' },
     }),
-    mounted() { this.load(); },
+    mounted() { this.refresh(); },
     methods: {
         t(text) { return this.$filters.translate(text); },
         date(seconds) { return new Date(seconds * 1000).toLocaleString(); },
@@ -12,9 +12,25 @@ const app = Vue.createApp({
             const health = this.state.health;
             if (!this.state.smtp) return this.t('Check SMTP settings');
             if (!health.checked) return this.t('SMTP not checked yet');
-            if (health.stale) return this.t('SMTP check overdue');
+            if (health.connected === 0 && !health.retrying) return this.t('SMTP connection failed');
+            if (health.stale) return this.t(health.scheduled ? 'SMTP check overdue' : 'SMTP check due');
             if (health.retrying) return this.t('SMTP check retrying');
-            return this.t(health.connected ? 'SMTP connected' : 'SMTP connection failed');
+            return this.t('SMTP connected');
+        },
+        async refresh() {
+            await this.load();
+            const state = this.state;
+            if (this.checking || this.error || !state?.probeDue) return;
+            // Let the admin use the inbox while SMTP responds. The server checks
+            // the deadline and claims the probe even if several tabs open together.
+            this.checking = true;
+            try {
+                await tmaxios.post('/api/v1/contactinbox/action', { action: 'probe', ifDue: true }, { timeout: 30000 });
+                if (state === this.state && !this.busy) await this.load();
+            } catch (error) {
+                // A failed HTTP request says nothing about SMTP. Recheck access if the session changed.
+                if ([401, 403].includes(error.response?.status) && state === this.state) await this.load();
+            } finally { this.checking = false; }
         },
         changed(row) { return row.detached || this.state.destinations[row.target]?.recipient !== row.recipient; },
         delivery(row) {

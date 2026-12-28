@@ -1,7 +1,7 @@
 <div class="ci" :aria-busy="busy">
     <header class="ci-line">
         <h1 class="text-3xl font-bold">{{ t('Contact inbox') }}</h1>
-        <button type="button" @click="load()" :disabled="busy">{{ t('Refresh') }}</button>
+        <button type="button" @click="refresh()" :disabled="busy">{{ t('Refresh') }}</button>
     </header>
     <p v-if="error" class="ci-notice ci-warning" role="alert">{{ error }}</p>
     <p v-if="notice" class="ci-notice" role="status">{{ notice }}</p>
@@ -26,7 +26,7 @@
                 <p v-if="state.health.lastAccepted">{{ t('Last SMTP acceptance') }}: {{ date(state.health.lastAccepted) }}</p>
                 <p v-if="state.health.oldest">{{ t('Oldest pending message') }}: {{ date(state.health.oldest) }}</p>
                 <p class="ci-muted">{{ t('Checks the secure connection and configured login without sending email. Use Send test to check a mailbox.') }}</p>
-                <button :disabled="busy" @click="act({ action: 'probe' })">{{ t('Check connection now') }}</button>
+                <button :disabled="busy || checking" @click="act({ action: 'probe' })">{{ t('Check connection now') }}</button>
             </div>
         </details>
         <details v-if="state.admin" class="ci-targets" :open="!Object.keys(state.destinations).length">

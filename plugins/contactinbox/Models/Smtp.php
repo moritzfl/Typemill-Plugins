@@ -9,11 +9,11 @@ final class Smtp
 {
     private string $password = '';
 
-    public function __construct(private array $settings)
+    public function __construct(private array $settings, ?Settings $secrets = null)
     {
         if (!empty($settings['mailsmtpauth'])) {
             try {
-                $this->password = (string) (new Settings())->getSecret('mailpassword');
+                $this->password = (string) ($secrets ?? new Settings())->getSecret('mailpassword');
             } catch (\Throwable $e) {
                 // Broken mail settings must not prevent administrators reading the inbox.
                 error_log('Contact Inbox: could not read SMTP credentials.');
